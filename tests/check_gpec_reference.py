@@ -7,9 +7,17 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("output", type=Path)
 args = parser.parse_args()
-actual = json.loads((args.output / "summary.json").read_text())["datasets"]
+report = json.loads((args.output / "summary.json").read_text())
+if (
+    report.get("model", {}).get("wall", "none") != "none"
+    or report.get("model", {}).get("n", 1) != 1
+):
+    raise SystemExit("These reference thresholds apply only to n=1 no-wall scans")
+actual = report["datasets"]
 reference = json.loads(
-    (Path(__file__).resolve().parent.parent / "reference" / "summary.json").read_text()
+    (
+        Path(__file__).resolve().parent / "data/gpec/reference" / "summary.json"
+    ).read_text()
 )["datasets"]
 for name, expected in reference.items():
     result = actual[name]

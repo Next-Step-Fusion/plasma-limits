@@ -4,23 +4,30 @@ import copy
 import hashlib
 import tomllib
 import unittest
+from pathlib import Path
 
-from summarize import ROOT, summarize
+from plasma_limits.mhd_stability.scan_summary import summarize as summarize_scan
+
+ROOT = Path(__file__).parent / "data/gpec"
+
+
+def summarize(rows, datasets):
+    return summarize_scan(rows, datasets, ROOT)
 
 
 def complete_rows(name):
     metadata = tomllib.loads((ROOT / "inputs" / f"{name}.toml").read_text())
     rows = [
-        dict(
-            dataset=name,
-            point=point["id"],
-            preset="baseline",
-            multiplier=i,
-            beta_n=1.0 + i,
-            delta_w=1.0 - i,
-            status="completed",
-            screening_pass=True,
-        )
+        {
+            "dataset": name,
+            "point": point["id"],
+            "preset": "baseline",
+            "multiplier": i,
+            "beta_n": 1.0 + i,
+            "delta_w": 1.0 - i,
+            "status": "completed",
+            "screening_pass": True,
+        }
         for i, point in enumerate(metadata["points"])
     ]
     for preset in ["fine", "core", "riccati"]:
@@ -30,6 +37,13 @@ def complete_rows(name):
 
 
 class ScanContractTests(unittest.TestCase):
+    def test_mixed_wall_or_mode_cannot_share_threshold_summary(self):
+        for setting in ({"wall": "ideal_conformal"}, {"n": 2}, {"qlow": 0.9}):
+            rows = complete_rows("nsfsim")
+            rows[0]["settings"] = setting
+            with self.assertRaisesRegex(ValueError, "Mixed model settings"):
+                summarize(rows, ["nsfsim"])
+
     def test_prepared_equilibrium_checksums(self):
         for name in ["tokamaker", "nsfsim"]:
             metadata = tomllib.loads((ROOT / "inputs" / f"{name}.toml").read_text())

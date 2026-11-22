@@ -2,7 +2,7 @@
 
 julia_version = "1.12.7"
 manifest_format = "2.0"
-project_hash = "2d392d895e5131b8c5825e492fa255f73aec5321"
+project_hash = "23727cf3aa11796b3b5407fea106e3c7a25c3475"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -938,7 +938,7 @@ version = "0.73.27+0"
 
 [[deps.GeneralizedPerturbedEquilibrium]]
 deps = ["AdaptiveArrayPools", "CommonSolve", "Contour", "Dates", "DelaunayTriangulation", "DelimitedFiles", "DiffEqCallbacks", "Documenter", "DoubleFloats", "FFTW", "FastGaussQuadrature", "FastInterpolations", "HDF5", "IMASdd", "JLD2", "LaTeXStrings", "LinearAlgebra", "Logging", "OrdinaryDiffEq", "Pkg", "PlotlyJS", "Plots", "PrecompileTools", "Printf", "QuadGK", "Random", "Roots", "SparseArrays", "SpecialFunctions", "StaticArrays", "Statistics", "TOML", "Test"]
-path = "../../../../external/GPEC"
+path = "../../../../dependencies/GPEC"
 uuid = "462872dd-e066-4d2e-b993-6468b5239634"
 version = "2.0.1"
 

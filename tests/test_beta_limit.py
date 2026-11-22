@@ -1,16 +1,17 @@
 import unittest
-from beta_limit import estimate_limit, compare_estimates
+
+from plasma_limits.mhd_stability.beta_limit import compare_estimates, estimate_limit
 
 
 def point(i, beta, energy, valid=True):
-    return dict(
-        point=str(i),
-        multiplier=i,
-        beta_n=beta,
-        delta_w=energy,
-        status="completed",
-        screening_pass=valid,
-    )
+    return {
+        "point": str(i),
+        "multiplier": i,
+        "beta_n": beta,
+        "delta_w": energy,
+        "status": "completed",
+        "screening_pass": valid,
+    }
 
 
 class LimitTests(unittest.TestCase):

@@ -1,19 +1,24 @@
-name: Prepared DIII-D GPEC example
+name: DIII-D GPEC interface
 
 on:
   pull_request:
     paths:
       - '.github/workflows/gpec-prepared.yml'
       - '.gitmodules'
-      - 'external/GPEC'
-      - 'examples/GPEC_Coupling/from_files/**'
+      - 'dependencies/GPEC'
+      - 'src/plasma_limits/**'
+      - 'examples/GPEC_DIIID*'
+      - 'tests/**'
+      - 'scripts/setup_gpec.sh'
+      - 'pyproject.toml'
+      - 'uv.lock'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  prepared-scans:
+  stability:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -23,9 +28,6 @@ jobs:
     env:
       OPENBLAS_NUM_THREADS: '1'
       GKSwstype: '100'
-    defaults:
-      run:
-        working-directory: examples/GPEC_Coupling/from_files
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,26 +39,24 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Install plotting dependency and check inputs
+          python-version: '3.11'
+      - name: Install readers and test input contracts
         run: |
-          python3 -m pip install -r requirements-plotting.txt
-          python3 -m unittest discover -s scripts -p 'test_*.py' -v
-      - name: Install the pinned submodule environment
-        run: bash setup.sh
-      - name: Run both scans and compare with the reference
+          python -m pip install -e '.[mhd]'
+          python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Install the pinned GPEC environment
+        run: bash scripts/setup_gpec.sh
+      - name: Test history, wall and absence of solver files
+        run: RUN_GPEC_INTEGRATION=1 python -m unittest discover -s tests -p 'test_gpec_integration.py' -v
+      - name: Run prepared scans and compare references
         run: |
-          bash run_example.sh outputs/ci
-          python3 scripts/check_reference.py outputs/ci
-      - name: Preserve small results and logs
+          python examples/GPEC_DIIID_beta_scan_example.py --output outputs/ci --strict
+          python tests/check_gpec_reference.py outputs/ci
+      - name: Preserve results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: diiid-gpec-julia-${{ matrix.julia-version }}
           path: |
-            examples/GPEC_Coupling/from_files/outputs/ci/*.toml
-            examples/GPEC_Coupling/from_files/outputs/ci/*.json
-            examples/GPEC_Coupling/from_files/outputs/ci/*.png
-            examples/GPEC_Coupling/from_files/outputs/ci/*/solver.log
-            examples/GPEC_Coupling/from_files/outputs/ci/*/result.toml
-            examples/GPEC_Coupling/from_files/outputs/ci/*/gpec.toml
+            outputs/ci/*.json
+            outputs/ci/*.png
