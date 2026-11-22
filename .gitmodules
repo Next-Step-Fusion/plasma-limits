@@ -1,0 +1,3 @@
+[submodule "dependencies/GPEC"]
+	path = dependencies/GPEC
+	url = https://github.com/OpenFUSIONToolkit/GPEC.git

@@ -1,0 +1,14 @@
+{
+  "source": "NSFsim_DIIID_beta_limit_2026-11-16/dense_scan/history.h5",
+  "source_sha256": "d2f6980ba596ffc5e96a96036c9745f5df4aa97695ce81543a5d8b4632d0f7ba",
+  "source_indices": [
+    800,
+    900
+  ],
+  "matching_prepared_cases": [
+    "case_08",
+    "case_09"
+  ],
+  "selection": "Actual saved time slices, no synthesized equilibria; all history/state datasets retained; device, setup and control history omitted.",
+  "fixture_sha256": "8e3bfe2dc60401dd06205d6d450051c0fcb2e9e7a37b0f449a04d745ad9b1729"
+}
