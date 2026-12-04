@@ -48,6 +48,7 @@ def centaur_state(path, step=-1):
         Z_axis=s["magnetic_center"][1],
         Ip=s["plasma_current"],
         F=s["eqdsk_data_fpol_out"],  # on a uniform psi_N grid (eqdsk_data_psix_out)
+        q=s["eqdsk_data_qpsi_out"],
         pressure=s["eqdsk_data_pres_out"],
         boundary=s["boundary"][:-1],  # as the g-file writer of NSFsim: the last point isn't part of the LCFS
         psi_N_Te=psi_N, Te=s["electron_temperature_profile"] / 1e3,  # eV -> keV

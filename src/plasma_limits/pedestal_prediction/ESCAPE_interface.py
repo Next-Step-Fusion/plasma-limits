@@ -51,7 +51,7 @@ def _escape_root():
 
 ESCAPE_ROOT = _escape_root()
 
-_ARRAY_FIELDS = ("R", "Z", "psi", "F", "pressure", "boundary",
+_ARRAY_FIELDS = ("R", "Z", "psi", "F", "q", "pressure", "boundary",
                  "psi_N_Te", "Te", "psi_N_ne", "ne",
                  "psi_N_Ti", "Ti", "psi_N_ni", "ni")
 _PROFILE_PAIRS = (("psi_N_Te", "Te"), ("psi_N_ne", "ne"),
@@ -107,6 +107,7 @@ class PedestalPlasmaState:
     Flux functions:
         F (n_psi,): R*B_phi [T m] on a uniform psi_N grid from 0 to 1.
             n_psi sets the number of points of ESCAPE's 1D psi grid.
+        q (n_psi,): safety factor on the same grid. ESCAPE uses |q|.
         pressure (n_psi,) or None: pressure [Pa] on the same grid. Necessary
             only for EPED with pres_gfile=True.
     Boundary:
@@ -145,6 +146,7 @@ class PedestalPlasmaState:
     Ip: float
 
     F: np.ndarray
+    q: np.ndarray
     pressure: np.ndarray | None = None
 
     boundary: np.ndarray
@@ -195,6 +197,8 @@ class PedestalPlasmaState:
                              f"got {self.psi.shape}")
         if self.F.ndim != 1:
             raise ValueError(f"F must be a 1D array, got shape {self.F.shape}")
+        if self.q.shape != self.F.shape:
+            raise ValueError(f"q must have the shape of F {self.F.shape}, got {self.q.shape}")
         if self.pressure is not None and self.pressure.shape != self.F.shape:
             raise ValueError(f"pressure must have the shape of F {self.F.shape}, got {self.pressure.shape}")
         if self.boundary.ndim != 2 or self.boundary.shape[1] != 2 or len(self.boundary) < 3:
@@ -236,6 +240,7 @@ class PedestalPlasmaState:
             "psimag": float(self.psi_axis),
             "psibry": float(self.psi_boundary),
             "fpol": self.F.copy(),
+            "qpsi": self.q.copy(),
             "pres": np.zeros(len(self.F)) if self.pressure is None else self.pressure.copy(),
             "ip": float(self.Ip),
             "rzout": self.boundary.copy(),

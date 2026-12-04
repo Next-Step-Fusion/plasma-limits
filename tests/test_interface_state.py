@@ -7,7 +7,7 @@ import pytest
 from plasma_limits.pedestal_prediction.ESCAPE_interface import PedestalPlasmaState
 
 REQUIRED = {"R", "Z", "psi", "psi_axis", "psi_boundary", "R_axis", "Z_axis", "Ip",
-            "F", "boundary", "psi_N_Te", "Te", "psi_N_ne", "ne", "Z_eff", "P_tot_e"}
+            "F", "q", "boundary", "psi_N_Te", "Te", "psi_N_ne", "ne", "Z_eff", "P_tot_e"}
 DEFAULTS = {"pressure": None, "psi_N_Ti": None, "Ti": None, "psi_N_ni": None, "ni": None,
             "species": "D", "Z_i": 1, "T_rat": 1.0, "Ti_follows_Te": True,
             "quasineutral": True, "regime": "PT H-mode", "ne_sep": None, "pol_norm": False}
@@ -51,7 +51,7 @@ def test_arrays_are_float64_and_read_only(synthetic_inputs):
                   psi_N_Ti=synthetic_inputs["psi_N_Te"], Ti=synthetic_inputs["Te"])
     state = PedestalPlasmaState(**inputs)
     arrays = _array_fields(state)
-    assert set(arrays) == {"R", "Z", "psi", "F", "pressure", "boundary",
+    assert set(arrays) == {"R", "Z", "psi", "F", "q", "pressure", "boundary",
                            "psi_N_Te", "Te", "psi_N_ne", "ne", "psi_N_Ti", "Ti"}
     for name, arr in arrays.items():
         assert arr.dtype == np.float64, name
@@ -84,6 +84,7 @@ INVALID = {
     "nr_not_nz": (lambda d: {"R": np.linspace(1.0, 3.0, 6), "psi": np.zeros((5, 6))}, "nr == nz"),
     "psi_shape": (lambda d: {"psi": d["psi"][:4]}, r"psi must have shape"),
     "F_2d": (lambda d: {"F": d["F"].reshape(2, 3)}, "F must be a 1D array"),
+    "q_length": (_set(q=np.ones(5)), "q must have the shape of F"),
     "pressure_length": (_set(pressure=np.zeros(5)), "pressure must have the shape of F"),
     "boundary_columns": (lambda d: {"boundary": d["boundary"][:, :1]}, r"boundary must have shape \(N, 2\)"),
     "boundary_transposed": (lambda d: {"boundary": d["boundary"].T}, r"boundary must have shape \(N, 2\)"),
@@ -119,7 +120,7 @@ def test_valid_input_passes(synthetic_inputs):
 
 
 EQUIL_PARAMS_KEYS = {"nr", "nz", "rleft", "rdim", "zmid", "zdim", "psirz", "raxis", "zaxis",
-                  "psimag", "psibry", "fpol", "pres", "ip", "rzout"}
+                  "psimag", "psibry", "fpol", "qpsi", "pres", "ip", "rzout"}
 GRID_SCALARS = ("rleft", "rdim", "zmid", "zdim")
 
 

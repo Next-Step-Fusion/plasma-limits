@@ -45,6 +45,7 @@ def arc_state(arc_dir):
         Z_axis=g.zmagx,
         Ip=g.cpasma,
         F=g.fpol,
+        q=g.qpsi,
         pressure=g.pres,
         boundary=np.column_stack([g.rbdry, g.zbdry]),
         psi_N_Te=psi_N_Te, Te=Te,
