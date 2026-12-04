@@ -10,8 +10,8 @@ import textwrap
 import numpy as np
 import pytest
 
-from plasma_limits.pedestal_prediction.ESCAPE_interface import (ESCAPEResult, ESCAPERunError, IterationRecord,
-                                                              _plain)
+from plasma_limits.pedestal_prediction.ESCAPE_interface import (_RECORD_ARRAYS, ESCAPEResult, ESCAPERunError,
+                                                              IterationRecord, _plain)
 
 
 @pytest.fixture
@@ -139,7 +139,7 @@ def test_result_to_dict_loads_with_numpy_alone(records):
     assert result == {"n_iter": len(records), "n_history": len(records), "loaded": []}
 
 
-def test_run_error_keeps_history_through_pickle(records):
+def test_run_error_keeps_history_through_pickle(records, diff):
     err = ESCAPERunError("iteration 2 failed", records[:2])
     assert isinstance(err, RuntimeError)
     assert str(err) == "iteration 2 failed"
@@ -147,4 +147,8 @@ def test_run_error_keeps_history_through_pickle(records):
     copy_ = pickle.loads(pickle.dumps(err))
     assert str(copy_) == "iteration 2 failed"
     assert [r.iteration for r in copy_.history] == [0, 1]
+    for record, copied in zip(records, copy_.history):
+        assert diff(copied.to_dict(), record.to_dict()) == []
+        for name in _RECORD_ARRAYS:
+            assert not getattr(copied, name).flags.writeable, name
     assert ESCAPERunError("no history").history == ()

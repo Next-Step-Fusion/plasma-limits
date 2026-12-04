@@ -27,7 +27,6 @@ or None if ESCAPE isn't installed.
 import copy
 import dataclasses
 import importlib.util
-import types
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,6 +110,45 @@ def _dx_dpsi_N(state, psi_N):
 
     x = r_psi - float(r_psi[-1])
     return float(np.interp(psi_N, psi_N_pres, np.gradient(x, psi_N_pres, edge_order=2)))
+
+
+def _rebuild(cls, kwargs):
+    """cls(**kwargs), with the arrays in kwargs made read-only.
+
+    pickle and copy.deepcopy use it, so a copy goes through the constructor and its checks.
+    """
+    for value in kwargs.values():
+        if isinstance(value, np.ndarray):
+            value.flags.writeable = False
+    return cls(**kwargs)
+
+
+def _field_values(obj):
+    return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
+
+
+class _ReadOnlyDict(Mapping):
+    """A read-only mapping that, unlike MappingProxyType, pickle and copy.deepcopy accept."""
+
+    __slots__ = ("_data",)
+
+    def __init__(self, data):
+        self._data = dict(data)
+
+    def __getitem__(self, key):
+        return self._data[key]
+
+    def __iter__(self):
+        return iter(self._data)
+
+    def __len__(self):
+        return len(self._data)
+
+    def __repr__(self):
+        return f"{type(self).__name__}({self._data!r})"
+
+    def __reduce__(self):
+        return type(self), (self._data,)
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -207,6 +245,9 @@ class PedestalPlasmaState:
             arr.flags.writeable = False
             object.__setattr__(self, name, arr)
         self._validate()
+
+    def __reduce__(self):
+        return _rebuild, (type(self), _field_values(self))
 
     def _validate(self):
         """Raise ValueError on inputs that make ESCAPE crash or misread them without an error.
@@ -413,7 +454,7 @@ class SCConfig:
 
     def __post_init__(self):
         object.__setattr__(self, "solver_kwargs",
-                           types.MappingProxyType(copy.deepcopy(dict(self.solver_kwargs))))
+                           _ReadOnlyDict(copy.deepcopy(dict(self.solver_kwargs))))
         self._validate()
 
     def _validate(self):
@@ -663,6 +704,9 @@ class IterationRecord:
     def to_dict(self):
         """The fields as a dict of deep copies."""
         return dataclasses.asdict(self)
+
+    def __reduce__(self):
+        return _rebuild, (type(self), _field_values(self))
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)

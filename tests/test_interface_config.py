@@ -1,5 +1,7 @@
 """FreeParams, SCConfig, EPEDConfig and load_eped_model."""
+import copy
 import dataclasses
+import pickle
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +19,7 @@ ESCAPE_DEFAULT_KEYS = {"nFC_threshold": None, "nCX_threshold": None}
 ESCAPE_WRITTEN_KEYS = ("dne_method", "dne_dx_bc", "dne_dx_neginf")
 # sc_params keys that PedestalPlasmaState gives, with the values of the ARC baselines.
 STATE_KEYS = {"psi_N_inner_boundary": 0.85, "ne_grad_bc_loc": "inner"}
+COPIERS = {"pickle": lambda obj: pickle.loads(pickle.dumps(obj)), "deepcopy": copy.deepcopy}
 
 
 def _baseline_solve_kw(name):
@@ -86,6 +89,27 @@ def test_solver_kwargs_are_copied_and_read_only():
     assert dict(config.solver_kwargs) == {"ne_inner": [1.0]}
     with pytest.raises(TypeError):
         config.solver_kwargs["ivp_rtol"] = 1e-9
+
+
+@pytest.mark.parametrize("copier", COPIERS.values(), ids=COPIERS.keys())
+@pytest.mark.parametrize("solver_kwargs", [{}, {"ne_inner": [1.0]}], ids=["default", "solver_kwargs"])
+def test_config_copies(copier, solver_kwargs):
+    config = SCConfig(solver_kwargs=solver_kwargs)
+    copied = copier(config)
+    assert copied == config
+    assert copied.to_params() == config.to_params()
+    with pytest.raises(TypeError):
+        copied.solver_kwargs["ivp_rtol"] = 1e-9
+    if solver_kwargs:
+        assert copied.solver_kwargs["ne_inner"] is not config.solver_kwargs["ne_inner"]
+
+
+def test_config_asdict():
+    config = SCConfig(solver_kwargs={"ne_inner": [1.0]})
+    values = dataclasses.asdict(config)
+    assert values["solver_kwargs"] == {"ne_inner": [1.0]}
+    assert values["free_params"] == dataclasses.asdict(config.free_params)
+    assert values["solver_kwargs"]["ne_inner"] is not config.solver_kwargs["ne_inner"]
 
 
 @pytest.mark.parametrize("cls, name", [(FreeParams, "C_KBM"), (SCConfig, "model"), (EPEDConfig, "name")])

@@ -1,5 +1,7 @@
 """PedestalPlasmaState: construction and array ownership."""
+import copy
 import dataclasses
+import pickle
 
 import numpy as np
 import pytest
@@ -67,6 +69,30 @@ def test_caller_arrays_are_copied(synthetic_inputs):
             value[...] = -1.0
     for name, arr in expected.items():
         np.testing.assert_array_equal(getattr(state, name), arr)
+
+
+@pytest.mark.parametrize("copier", [lambda obj: pickle.loads(pickle.dumps(obj)), copy.deepcopy],
+                         ids=["pickle", "deepcopy"])
+def test_copies_are_validated_and_read_only(synthetic_inputs, copier):
+    state = PedestalPlasmaState(**synthetic_inputs, ne_sep=1e19)
+    copied = copier(state)
+    assert type(copied) is PedestalPlasmaState
+    for f in dataclasses.fields(state):
+        np.testing.assert_array_equal(getattr(copied, f.name), getattr(state, f.name), err_msg=f.name)
+    for name, arr in _array_fields(copied).items():
+        assert not arr.flags.writeable, name
+        assert not np.shares_memory(arr, getattr(state, name)), name
+
+
+def test_unpickling_runs_the_checks(synthetic_inputs, monkeypatch):
+    data = pickle.dumps(PedestalPlasmaState(**synthetic_inputs))
+
+    def refuse(self):
+        raise ValueError("checked")
+
+    monkeypatch.setattr(PedestalPlasmaState, "_validate", refuse)
+    with pytest.raises(ValueError, match="checked"):
+        pickle.loads(data)
 
 
 def _set(**changes):

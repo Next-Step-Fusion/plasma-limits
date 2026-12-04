@@ -27,7 +27,6 @@ Modes:
 import argparse
 import contextlib
 import copy
-import dataclasses
 import pickle
 from pathlib import Path
 
@@ -183,13 +182,10 @@ def main(out_dir, result_file, model='1d', mode='file', state_file=None):
 
 def _run_interface(out_dir, state_file, model):
     """ESCAPEResult.to_dict() of run_escape on the pickled state, run in out_dir."""
-    from plasma_limits.pedestal_prediction.ESCAPE_interface import (PedestalPlasmaState, SCConfig,
-                                                                  load_eped_model, run_escape)
+    from plasma_limits.pedestal_prediction.ESCAPE_interface import SCConfig, load_eped_model, run_escape
 
     with open(state_file, 'rb') as f:
-        pickled = pickle.load(f)
-    # Unpickling skips __post_init__: the constructor makes the arrays read-only and checks them.
-    state = PedestalPlasmaState(**{f.name: getattr(pickled, f.name) for f in dataclasses.fields(pickled)})
+        state = pickle.load(f)
     sc = SCConfig(model='3D', implementation='firedrake') if model == '3d' else SCConfig()
     eped = load_eped_model()
     with contextlib.chdir(out_dir):
