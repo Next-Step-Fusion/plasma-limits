@@ -8,7 +8,8 @@ from plasma_limits.pedestal_prediction.ESCAPE_interface import PedestalPlasmaSta
 
 REQUIRED = {"R", "Z", "psi", "psi_axis", "psi_boundary", "R_axis", "Z_axis", "Ip",
             "F", "q", "boundary", "psi_N_Te", "Te", "psi_N_ne", "ne", "Z_eff", "P_tot_e"}
-DEFAULTS = {"pressure": None, "species": "D", "Z_i": 1, "T_rat": 1.0, "ne_sep": None, "pol_norm": False}
+DEFAULTS = {"pressure": None, "species": "D", "Z_i": 1, "T_rat": 1.0, "pol_norm": False,
+            "psi_N_inner_boundary": 0.85, "ne_sep": None, "dne_dpsi_N_inner": None, "dne_dpsi_N_sep": None}
 
 
 def _array_fields(state):
@@ -92,6 +93,10 @@ INVALID = {
     "psi_N_not_increasing": (_set(psi_N_ne=[0.0, 0.2, 0.2, 0.6, 0.8, 1.0]), "psi_N_ne must increase strictly"),
     "psi_N_not_at_1": (lambda d: {"psi_N_Te": 0.9 * d["psi_N_Te"]}, "psi_N_Te must end at the separatrix"),
     "species": (_set(species="T"), "species must be one of"),
+    "inner_boundary_0": (_set(psi_N_inner_boundary=0.0), r"psi_N_inner_boundary must be in \(0, 1\)"),
+    "inner_boundary_1": (_set(psi_N_inner_boundary=1.0), r"psi_N_inner_boundary must be in \(0, 1\)"),
+    "inner_boundary_outside_ne": (_set(psi_N_ne=np.linspace(0.9, 1.0, 6)), "must be inside the ne profile"),
+    "two_gradients": (_set(dne_dpsi_N_inner=-1e20, dne_dpsi_N_sep=-1e21), "not both"),
 }
 
 
@@ -215,3 +220,48 @@ def test_escape_takes_plasma_options(arc_state):
     np.testing.assert_array_equal(escape_state.n_i, arc_state.ne)
     assert (escape_state.T_rat_flag, escape_state.quasineutral_flag) == (True, True)
     assert (escape_state.M_eff, escape_state.Z_i, escape_state.regime_flag) == (2.5, 2, "PT H-mode")
+
+
+def test_sc_params_without_gradients(synthetic_inputs):
+    state = PedestalPlasmaState(**synthetic_inputs)
+    assert state._sc_params() == {"psi_N_inner_boundary": 0.85, "ne_grad_bc_loc": "inner"}
+    state = PedestalPlasmaState(**synthetic_inputs, psi_N_inner_boundary=0.9, ne_sep=4e19)
+    assert state._sc_params() == {"psi_N_inner_boundary": 0.9, "ne_grad_bc_loc": "inner", "ne_x0": 4e19}
+
+
+@pytest.fixture(scope="module")
+def arc_escape_state(arc_state):
+    from escape.ESCAPE.ESCAPE_api import ESCAPE
+
+    return ESCAPE(**arc_state._solve_keywords(), verbose=False)
+
+
+def _profile_gradient(state, psi_N):
+    """dne/dpsi_N of the ne profile at psi_N, as ESCAPE reads it (bc_ig_helpers._input_gradient_at)."""
+    return np.interp(psi_N, state.psi_N_ne, np.gradient(state.ne, state.psi_N_ne, edge_order=2))
+
+
+@pytest.mark.parametrize("field, psi_N, loc", [("dne_dpsi_N_inner", 0.85, "inner"),
+                                               ("dne_dpsi_N_inner", 0.9, "inner"),
+                                               ("dne_dpsi_N_sep", 1.0, "outer")])
+def test_gradient_conversion_equals_escape(arc_state, arc_escape_state, field, psi_N, loc):
+    """The profile gradient, given as dne/dpsi_N, becomes ESCAPE's own dne/dx of that profile, bit for bit."""
+    from escape.saarelma_connor import bc_ig_helpers
+
+    inner = psi_N if field == "dne_dpsi_N_inner" else 0.85
+    state = dataclasses.replace(arc_state, psi_N_inner_boundary=inner, **{field: _profile_gradient(arc_state, psi_N)})
+    params = state._sc_params()
+    assert params["ne_grad_bc_loc"] == loc
+    assert params["dne_dx_bc"] == bc_ig_helpers._input_gradient_at(arc_escape_state, psi_N)
+
+
+def test_x_geometry_on_a_grid_from_other_end_points(arc_state):
+    """ESCAPE rebuilds R and Z with linspace; the conversion uses the same grids."""
+    from escape.ESCAPE.ESCAPE_api import ESCAPE
+    from escape.saarelma_connor import bc_ig_helpers
+
+    R = arc_state.R + 1e-12 * np.arange(len(arc_state.R))
+    state = dataclasses.replace(arc_state, R=R, dne_dpsi_N_inner=_profile_gradient(arc_state, 0.85))
+    escape_state = ESCAPE(**state._solve_keywords(), verbose=False)
+    assert not np.array_equal(escape_state.rgrid, state.R)
+    assert state._sc_params()["dne_dx_bc"] == bc_ig_helpers._input_gradient_at(escape_state, 0.85)

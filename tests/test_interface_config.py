@@ -15,6 +15,8 @@ DATA_DIR = Path(__file__).parent / "data"
 ESCAPE_DEFAULT_KEYS = {"nFC_threshold": None, "nCX_threshold": None}
 # sc_params keys that ESCAPE_solve writes before iteration 0 (the fixed n_e boundary values).
 ESCAPE_WRITTEN_KEYS = ("dne_method", "dne_dx_bc", "dne_dx_neginf")
+# sc_params keys that PedestalPlasmaState gives, with the values of the ARC baselines.
+STATE_KEYS = {"psi_N_inner_boundary": 0.85, "ne_grad_bc_loc": "inner"}
 
 
 def _baseline_solve_kw(name):
@@ -25,6 +27,8 @@ def _baseline_solve_kw(name):
         assert solve_kw.pop(key) is default, key
     for key in ESCAPE_WRITTEN_KEYS:
         solve_kw.pop(key, None)
+    for key, value in STATE_KEYS.items():
+        assert solve_kw.pop(key) == value, key
     return solve_kw
 
 
@@ -54,10 +58,10 @@ def test_solve_keywords_are_not_params():
 
 
 def test_solver_kwargs_are_merged():
-    params = SCConfig(solver_kwargs={"dne_method": "state", "ivp_rtol": 1e-9}).to_params()
-    assert params["dne_method"] == "state"
+    params = SCConfig(solver_kwargs={"ivp_rtol": 1e-9, "ivp_atol": 1e-12}).to_params()
     assert params["ivp_rtol"] == 1e-9
-    assert set(params) == set(SCConfig().to_params()) | {"dne_method", "ivp_rtol"}
+    assert params["ivp_atol"] == 1e-12
+    assert set(params) == set(SCConfig().to_params()) | {"ivp_rtol", "ivp_atol"}
 
 
 def test_each_call_returns_new_dicts():
@@ -77,11 +81,11 @@ def test_each_call_returns_new_dicts():
 def test_solver_kwargs_are_copied_and_read_only():
     caller_kwargs = {"ne_inner": [1.0]}
     config = SCConfig(solver_kwargs=caller_kwargs)
-    caller_kwargs["dne_method"] = "state"
+    caller_kwargs["ivp_rtol"] = 1e-9
     caller_kwargs["ne_inner"].append(2.0)
     assert dict(config.solver_kwargs) == {"ne_inner": [1.0]}
     with pytest.raises(TypeError):
-        config.solver_kwargs["dne_method"] = "state"
+        config.solver_kwargs["ivp_rtol"] = 1e-9
 
 
 @pytest.mark.parametrize("cls, name", [(FreeParams, "C_KBM"), (SCConfig, "model"), (EPEDConfig, "name")])
@@ -105,6 +109,11 @@ def test_frozen_and_keyword_only(cls, name):
     ({"solver_kwargs": {"free_params": {}}}, r"\['free_params'\]"),
     ({"solver_kwargs": {"tanh_center": -0.01, "x_pwg": -0.02}}, r"\['tanh_center', 'x_pwg'\]"),
     ({"solver_kwargs": {"ne_x0": 4e19}}, r"\['ne_x0'\].*ne_sep"),
+    ({"solver_kwargs": {"psi_N_inner_boundary": 0.9, "ne_grad_bc_loc": "outer"}},
+     r"\['ne_grad_bc_loc', 'psi_N_inner_boundary'\].*PedestalPlasmaState"),
+    ({"solver_kwargs": {"dne_method": "user", "dne_dx_bc": -1e20}}, r"\['dne_dx_bc', 'dne_method'\]"),
+    ({"solver_kwargs": {"dne_dx_neginf": -1e20, "psi_N_dne_dx_neginf": 0.9, "tau_par": 1e-3}},
+     r"\['dne_dx_neginf', 'psi_N_dne_dx_neginf', 'tau_par'\]"),
 ])
 def test_invalid_settings_rejected(settings, message):
     with pytest.raises(ValueError, match=message):
@@ -117,7 +126,7 @@ def test_invalid_settings_rejected(settings, message):
     {"model": "3D", "implementation": "scipy"},
     {"nFC_ic": "state", "nCX_ic": "state"},
     {"initial_guess": "tanh_linear", "psiN_pwg": 0.9, "tanh_center_psiN": 0.95},
-    {"solver_kwargs": {"dne_method": "state", "ne_inner_bc": "neumann"}},
+    {"solver_kwargs": {"ivp_rtol": 1e-9, "ne_inner": [1.0]}},
 ])
 def test_valid_settings_accepted(settings):
     SCConfig(**settings)

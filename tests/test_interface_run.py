@@ -53,18 +53,21 @@ def test_max_iter_at_least_one(arc_state):
         run_escape(arc_state, UNUSED_EPED, max_iter=0)
 
 
-@pytest.mark.parametrize("ne_sep", [None, 4e19])
-def test_ne_sep_is_given_as_sc_params_ne_x0(arc_state, monkeypatch, ne_sep):
+@pytest.mark.parametrize("boundary", [{}, {"ne_sep": 4e19}, {"psi_N_inner_boundary": 0.9, "dne_dpsi_N_inner": -5e20},
+                                      {"dne_dpsi_N_sep": -5e21}])
+def test_boundary_conditions_are_given_as_sc_params(arc_state, monkeypatch, boundary):
     import escape.ESCAPE.ESCAPE_solve  # noqa: F401
 
     calls = []
     monkeypatch.setattr(sys.modules["escape.ESCAPE.ESCAPE_solve"], "ESCAPE_solve",
                         lambda **kwargs: calls.append(kwargs))
-    run_escape(dataclasses.replace(arc_state, ne_sep=ne_sep), UNUSED_EPED)
+    state = dataclasses.replace(arc_state, **boundary)
+    run_escape(state, UNUSED_EPED)
     (kwargs,) = calls
     assert "ne_x0" not in kwargs
-    assert kwargs["sc_params"].get("ne_x0") == ne_sep
-    assert ("ne_x0" in kwargs["sc_params"]) == (ne_sep is not None)
+    assert kwargs["sc_params"] == {**SCConfig().to_params(), **state._sc_params()}
+    assert ("ne_x0" in kwargs["sc_params"]) == ("ne_sep" in boundary)
+    assert ("dne_dx_bc" in kwargs["sc_params"]) == any(key.startswith("dne_") for key in boundary)
 
 
 def test_firedrake_checked_before_run(arc_state, monkeypatch):
@@ -187,6 +190,20 @@ def test_run_with_sc_option(arc_state, eped1, settings, key, tmp_path, monkeypat
     assert np.all(np.isfinite(result.final.ne_x))
     unused = [line for line in capsys.readouterr().out.splitlines() if "not using" in line]
     assert unused and not any(key in line for line in unused)
+
+
+@pytest.mark.slow
+def test_run_with_inner_gradient(arc_state, eped1, arc_1d_iterations, tmp_path, monkeypatch):
+    """The ne profile gradient at psi_N = 0.85, given as dne_dpsi_N_inner, gives the baseline solve."""
+    monkeypatch.chdir(tmp_path)
+    dne_dpsi_N = np.interp(0.85, arc_state.psi_N_ne, np.gradient(arc_state.ne, arc_state.psi_N_ne, edge_order=2))
+    result = run_escape(dataclasses.replace(arc_state, dne_dpsi_N_inner=dne_dpsi_N), eped1, max_iter=1)
+    record, expected = result.final, arc_1d_iterations[0]
+    assert record.ne_bcs == {**expected["ne_bcs_fixed"], "dne_method": "user", "dne_dx_bc_source": "user",
+                             "dne_dx_neginf_source": "user"}
+    assert record.params["dne_method"] == "user"
+    np.testing.assert_array_equal(record.ne_x, expected["ne"])
+    np.testing.assert_array_equal(record.Te, expected["T_e"])
 
 
 @pytest.mark.slow

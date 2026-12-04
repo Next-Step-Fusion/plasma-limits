@@ -83,6 +83,36 @@ def _check_profile(grid_name, grid, name, values):
         raise ValueError(f"{grid_name} must end at the separatrix (1.0), got {grid[-1]!r}")
 
 
+def _dx_dpsi_N(state, psi_N):
+    """dx/dpsi_N [m] at psi_N, with ESCAPE's x: the outboard-midplane radius minus its value at the separatrix.
+
+    The steps are those of ESCAPE (the grids of ESCAPE_state.set_equil_params,
+    r_psi of ESCAPE_state.calc_gradr, and bc_ig_helpers._input_gradient_at),
+    so the result is bit-identical to ESCAPE's.
+    """
+    from scipy.interpolate import RectBivariateSpline, interp1d
+
+    eq = state._to_equil_params()
+    rgrid = np.linspace(eq["rleft"], eq["rleft"] + eq["rdim"], eq["nr"])
+    zgrid = np.linspace(eq["zmid"] - eq["zdim"] / 2, eq["zmid"] + eq["zdim"] / 2, eq["nz"])
+    psi_pres = np.linspace(eq["psimag"], eq["psibry"], len(eq["pres"]))[1:]
+    psi_N_pres = (psi_pres - eq["psimag"]) / (eq["psibry"] - eq["psimag"])
+
+    spline = RectBivariateSpline(zgrid, rgrid, eq["psirz"])
+    R_out = np.linspace(eq["raxis"], rgrid[-1], 500)
+    psi_mid = spline(np.full_like(R_out, eq["zaxis"]), R_out, grid=False)
+    order = np.argsort(psi_mid)
+    psi_to_R = interp1d(psi_mid[order], R_out[order], kind="linear", bounds_error=False, fill_value=np.nan)
+    r_psi = psi_to_R(psi_pres) - eq["raxis"]
+    valid = np.isfinite(r_psi) & (r_psi != 0)
+    if valid.any() and not valid.all():
+        r_psi = interp1d(psi_N_pres[valid], r_psi[valid], kind="linear", bounds_error=False,
+                         fill_value="extrapolate")(psi_N_pres)
+
+    x = r_psi - float(r_psi[-1])
+    return float(np.interp(psi_N, psi_N_pres, np.gradient(x, psi_N_pres, edge_order=2)))
+
+
 @dataclass(frozen=True, eq=False, kw_only=True)
 class PedestalPlasmaState:
     """All physical inputs of one ESCAPE run. All fields are keyword-only.
@@ -121,9 +151,18 @@ class PedestalPlasmaState:
         P_tot_e: total heating power to the electrons [W].
         T_rat: Ti/Te. ESCAPE gets Te_ped from p_ped = (1 + T_rat) * ne * Te_ped,
             so with Z_eff > 1 it ignores the dilution (ni < ne).
-        ne_sep: electron density at the separatrix [m^-3], the outer boundary
-            condition. None uses ne[-1].
         pol_norm: True if psi is not divided by 2*pi (see psi).
+    Boundary conditions of the ne pedestal solve. ESCAPE keeps them for the
+    whole run. In a coupled run, a scrape-off layer code gives the separatrix
+    values and a transport solver gives the inner-boundary values:
+        psi_N_inner_boundary: inner boundary of the solve [psi_N]. It must be
+            inside the ne profile.
+        ne_sep: ne at the separatrix [m^-3]. None uses the ne profile at psi_N = 1.
+        dne_dpsi_N_inner: dne/dpsi_N at psi_N_inner_boundary [m^-3].
+        dne_dpsi_N_sep: dne/dpsi_N at the separatrix [m^-3].
+        ESCAPE uses one gradient: dne_dpsi_N_sep if it is given, else
+        dne_dpsi_N_inner. Give at most one. If neither is given, ESCAPE reads
+        dne/dpsi_N at psi_N_inner_boundary from the ne profile.
     """
 
     R: np.ndarray
@@ -152,8 +191,12 @@ class PedestalPlasmaState:
     Z_eff: float
     P_tot_e: float
     T_rat: float = 1.0
-    ne_sep: float | None = None
     pol_norm: bool = False
+
+    psi_N_inner_boundary: float = 0.85
+    ne_sep: float | None = None
+    dne_dpsi_N_inner: float | None = None
+    dne_dpsi_N_sep: float | None = None
 
     def __post_init__(self):
         for name in _ARRAY_FIELDS:
@@ -193,6 +236,15 @@ class PedestalPlasmaState:
 
         if self.species not in _SPECIES:
             raise ValueError(f"species must be one of {_SPECIES}, got {self.species!r}")
+
+        if not 0.0 < self.psi_N_inner_boundary < 1.0:
+            raise ValueError(f"psi_N_inner_boundary must be in (0, 1), got {self.psi_N_inner_boundary!r}")
+        if self.psi_N_inner_boundary < self.psi_N_ne[0]:
+            raise ValueError(f"psi_N_inner_boundary = {self.psi_N_inner_boundary!r} must be inside the ne profile "
+                             f"(psi_N_ne[0] = {self.psi_N_ne[0]!r}): ESCAPE reads the profile there")
+        if self.dne_dpsi_N_inner is not None and self.dne_dpsi_N_sep is not None:
+            raise ValueError("give dne_dpsi_N_inner or dne_dpsi_N_sep, not both: "
+                             "ESCAPE takes one ne gradient boundary condition")
 
     def _to_equil_params(self):
         """The equilibrium as ESCAPE's equil_params: the read_eqdsk keys that ESCAPE reads.
@@ -242,6 +294,22 @@ class PedestalPlasmaState:
             "regime_flag": "PT H-mode",
         }
 
+    def _sc_params(self):
+        """The ne boundary keys of ESCAPE's sc_params.
+
+        ESCAPE takes the gradient as dne/dx, with x in m, so dne/dpsi_N is
+        divided by dx/dpsi_N here.
+        """
+        params = {"psi_N_inner_boundary": self.psi_N_inner_boundary,
+                  "ne_grad_bc_loc": "inner" if self.dne_dpsi_N_sep is None else "outer"}
+        if self.ne_sep is not None:
+            params["ne_x0"] = self.ne_sep
+        if self.dne_dpsi_N_sep is not None:
+            params["dne_dx_bc"] = self.dne_dpsi_N_sep / _dx_dpsi_N(self, 1.0)
+        elif self.dne_dpsi_N_inner is not None:
+            params["dne_dx_bc"] = self.dne_dpsi_N_inner / _dx_dpsi_N(self, self.psi_N_inner_boundary)
+        return params
+
 
 @dataclass(frozen=True, kw_only=True)
 class FreeParams:
@@ -263,6 +331,8 @@ class FreeParams:
 
 
 _SOLVE_KEYWORD_FIELDS = ("tanh_center_psiN", "psiN_pwg")
+_STATE_SC_KEYS = ("psi_N_inner_boundary", "ne_grad_bc_loc", "ne_x0", "dne_method", "dne_dx_bc",
+                  "dne_dx_neginf", "psi_N_dne_dx_neginf", "tau_par")
 _MODELS = ("1D", "3D")
 _IMPLEMENTATIONS = ("scipy", "firedrake")
 _INITIAL_GUESSES = ("tanh", "tanh_linear")
@@ -278,11 +348,9 @@ class SCConfig:
     Saarelma-Connor solvers). The solver ignores the keys that the selected
     model and implementation do not use.
 
-    Inner boundary: psi_N_inner_boundary.
     Model: model ('1D' or '3D'), implementation ('scipy' or 'firedrake').
         3D needs Firedrake, also with 'scipy'.
-    Shared solver settings: x_method, verbose, x_res, ne_grad_bc_loc,
-        picard_max_it, picard_rtol, picard_relax, reuse_setup.
+    Shared solver settings: x_method, verbose, x_res, picard_max_it, picard_rtol, picard_relax, reuse_setup.
     scipy settings: bvp_tol, bvp_max_nodes.
     Firedrake settings: fe_degree, grad_bc_tol, grad_bc_max_it, grad_bc_seed,
         linear_solver, ksp_rtol, ksp_max_it.
@@ -293,23 +361,24 @@ class SCConfig:
         initial_guess: 'tanh' or 'tanh_linear'.
         tanh_center_psiN: center of the tanh [psi_N]. None uses the solver default.
         psiN_pwg: pedestal top (1 - pedestal width) [psi_N], for 'tanh_linear'.
-    solver_kwargs: more solver keywords (for example dne_method, ne_inner_bc),
-        added to the sc_params as they are. The config keeps a read-only copy.
-        A key must not be a field name, 'tanh_center', 'x_pwg' or 'ne_x0': set
-        these through the fields (ne_x0 through PedestalPlasmaState.ne_sep).
+    solver_kwargs: more solver keywords (for example ivp_rtol), added to the
+        sc_params as they are. The config keeps a read-only copy. A key must
+        not be a field name, 'tanh_center' or 'x_pwg': set these through the
+        fields. A key must not be an ne boundary key of ESCAPE (ne_x0,
+        psi_N_inner_boundary, ne_grad_bc_loc, dne_method, dne_dx_bc,
+        dne_dx_neginf, psi_N_dne_dx_neginf, tau_par): set the boundary
+        conditions through PedestalPlasmaState.
 
     The constructor raises ValueError on settings that make ESCAPE crash
     after the setup of the run. Numbers are not checked.
     """
 
-    psi_N_inner_boundary: float = 0.85
     x_method: str = "radas"
     verbose: bool = False
     model: str = "1D"
     implementation: str = "scipy"
 
     x_res: int = 40
-    ne_grad_bc_loc: str = "inner"
     picard_max_it: int = 50
     picard_rtol: float = 1e-6
     picard_relax: float = 1.0
@@ -365,12 +434,13 @@ class SCConfig:
         if self.initial_guess == "tanh_linear" and self.psiN_pwg is None:
             raise ValueError("initial_guess='tanh_linear' needs psiN_pwg (build_ne_initial_guess)")
 
-        reserved = {f.name for f in dataclasses.fields(self)} | {"tanh_center", "x_pwg", "ne_x0"}
+        reserved = {f.name for f in dataclasses.fields(self)} | {"tanh_center", "x_pwg"} | set(_STATE_SC_KEYS)
         clashes = sorted(reserved & set(self.solver_kwargs))
         if clashes:
             raise ValueError(f"solver_kwargs must not contain {clashes}: set them through the "
                              "SCConfig fields (tanh_center and x_pwg through tanh_center_psiN and psiN_pwg), "
-                             "and ne_x0 through PedestalPlasmaState.ne_sep")
+                             "and the ne boundary conditions through PedestalPlasmaState (ne_sep, "
+                             "psi_N_inner_boundary, dne_dpsi_N_inner, dne_dpsi_N_sep)")
 
     def _check_firedrake(self, available, error):
         """Raise ImportError, caused by error, if the run needs Firedrake and it is not available.
@@ -686,9 +756,7 @@ def run_escape(plasma, eped, sc=SCConfig(), *, max_iter=500, tol=1e-5, on_iterat
         if on_iteration is not None:
             on_iteration(record)
 
-    sc_params = sc.to_params()
-    if plasma.ne_sep is not None:
-        sc_params["ne_x0"] = plasma.ne_sep
+    sc_params = {**sc.to_params(), **plasma._sc_params()}
 
     try:
         with plt.ioff():
