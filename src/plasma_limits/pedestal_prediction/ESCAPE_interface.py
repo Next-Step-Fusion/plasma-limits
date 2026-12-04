@@ -52,10 +52,8 @@ def _escape_root():
 ESCAPE_ROOT = _escape_root()
 
 _ARRAY_FIELDS = ("R", "Z", "psi", "F", "q", "pressure", "boundary",
-                 "psi_N_Te", "Te", "psi_N_ne", "ne",
-                 "psi_N_Ti", "Ti", "psi_N_ni", "ni")
-_PROFILE_PAIRS = (("psi_N_Te", "Te"), ("psi_N_ne", "ne"),
-                  ("psi_N_Ti", "Ti"), ("psi_N_ni", "ni"))
+                 "psi_N_Te", "Te", "psi_N_ne", "ne")
+_PROFILE_PAIRS = (("psi_N_Te", "Te"), ("psi_N_ne", "ne"))
 _SPECIES = ("D", "D-T")
 _GRID_RTOL = 1e-9
 _PSI_N_END_TOL = 1e-12
@@ -115,21 +113,14 @@ class PedestalPlasmaState:
     Kinetic profiles (each psi_N grid increases strictly and ends at 1):
         psi_N_Te, Te: electron temperature [keV].
         psi_N_ne, ne: electron density [m^-3].
-        psi_N_Ti, Ti: ion temperature [keV], optional.
-        psi_N_ni, ni: ion density [m^-3], optional.
+        ESCAPE sets Ti = T_rat * Te and ni = ne.
     Species and parameters:
         species: 'D' or 'D-T'. Sets the effective ion mass (2.0 or 2.5).
         Z_i: ion charge number.
         Z_eff: effective charge.
         P_tot_e: total heating power to the electrons [W].
-        T_rat: Ti/Te, used when Ti_follows_Te is True.
-        Ti_follows_Te: if True, Ti = T_rat * Te. A Ti given here is used only
-            until the first Te update, at the end of iteration 0.
-        quasineutral: if True, ni = ne. An ni given here is used only until
-            the first ne update, after the Saarelma-Connor solve of
-            iteration 0.
-        regime: ESCAPE's regime_flag ('PT H-mode' or 'NT'). It has no effect
-            in ESCAPE at this time.
+        T_rat: Ti/Te. ESCAPE gets Te_ped from p_ped = (1 + T_rat) * ne * Te_ped,
+            so with Z_eff > 1 it ignores the dilution (ni < ne).
         ne_sep: electron density at the separatrix [m^-3], the outer boundary
             condition. None uses ne[-1].
         pol_norm: True if psi is not divided by 2*pi (see psi).
@@ -155,19 +146,12 @@ class PedestalPlasmaState:
     Te: np.ndarray
     psi_N_ne: np.ndarray
     ne: np.ndarray
-    psi_N_Ti: np.ndarray | None = None
-    Ti: np.ndarray | None = None
-    psi_N_ni: np.ndarray | None = None
-    ni: np.ndarray | None = None
 
     species: str = "D"
     Z_i: int = 1
     Z_eff: float
     P_tot_e: float
     T_rat: float = 1.0
-    Ti_follows_Te: bool = True
-    quasineutral: bool = True
-    regime: str = "PT H-mode"
     ne_sep: float | None = None
     pol_norm: bool = False
 
@@ -205,16 +189,7 @@ class PedestalPlasmaState:
             raise ValueError(f"boundary must have shape (N, 2) with N >= 3, got {self.boundary.shape}")
 
         for grid_name, name in _PROFILE_PAIRS:
-            grid, values = getattr(self, grid_name), getattr(self, name)
-            if grid is None and values is None:
-                continue
-            if grid is None or values is None:
-                raise ValueError(f"give both {grid_name} and {name}, or neither")
-            _check_profile(grid_name, grid, name, values)
-        if not self.Ti_follows_Te and self.Ti is None:
-            raise ValueError("Ti_follows_Te=False needs Ti and psi_N_Ti")
-        if not self.quasineutral and self.ni is None:
-            raise ValueError("quasineutral=False needs ni and psi_N_ni")
+            _check_profile(grid_name, getattr(self, grid_name), name, getattr(self, name))
 
         if self.species not in _SPECIES:
             raise ValueError(f"species must be one of {_SPECIES}, got {self.species!r}")
@@ -247,16 +222,8 @@ class PedestalPlasmaState:
         }
 
     def _to_kprof_params(self):
-        """The kinetic profiles as ESCAPE's kprof_params, with fresh, writable copies.
-
-        Ti and ni are included only when given; otherwise ESCAPE sets them from
-        Te (Ti_follows_Te) and ne (quasineutral).
-        """
+        """The kinetic profiles as ESCAPE's kprof_params, with fresh, writable copies."""
         pairs = {"T_e": self.Te, "psin_Te": self.psi_N_Te, "n_e": self.ne, "psin_ne": self.psi_N_ne}
-        if self.Ti is not None:
-            pairs.update(T_i=self.Ti, psin_Ti=self.psi_N_Ti)
-        if self.ni is not None:
-            pairs.update(n_i=self.ni, psin_ni=self.psi_N_ni)
         return {key: arr.copy() for key, arr in pairs.items()}
 
     def _solve_keywords(self):
@@ -267,12 +234,12 @@ class PedestalPlasmaState:
             "Z_i": self.Z_i,
             "Z_eff": self.Z_eff,
             "P_tot_e": self.P_tot_e,
-            "quasineutral_flag": self.quasineutral,
-            "T_rat_flag": self.Ti_follows_Te,
+            "quasineutral_flag": True,
+            "T_rat_flag": True,
             "T_rat": self.T_rat,
             "pol_norm": self.pol_norm,
             "species": self.species,
-            "regime_flag": self.regime,
+            "regime_flag": "PT H-mode",
         }
 
 
@@ -311,8 +278,7 @@ class SCConfig:
     Saarelma-Connor solvers). The solver ignores the keys that the selected
     model and implementation do not use.
 
-    Inner boundary: psi_N_inner_boundary, or None to find it from
-        nFC_threshold and nCX_threshold.
+    Inner boundary: psi_N_inner_boundary.
     Model: model ('1D' or '3D'), implementation ('scipy' or 'firedrake').
         3D needs Firedrake, also with 'scipy'.
     Shared solver settings: x_method, verbose, x_res, ne_grad_bc_loc,
@@ -336,9 +302,7 @@ class SCConfig:
     after the setup of the run. Numbers are not checked.
     """
 
-    psi_N_inner_boundary: float | None = 0.85
-    nFC_threshold: float | None = None
-    nCX_threshold: float | None = None
+    psi_N_inner_boundary: float = 0.85
     x_method: str = "radas"
     verbose: bool = False
     model: str = "1D"
@@ -389,12 +353,6 @@ class SCConfig:
         if self.implementation not in _IMPLEMENTATIONS:
             raise ValueError(f"implementation must be one of {_IMPLEMENTATIONS}, got {self.implementation!r}")
 
-        if self.psi_N_inner_boundary is None:
-            if self.model == "3D":
-                raise ValueError("model='3D' needs psi_N_inner_boundary (solve_coupled_nondim)")
-            if self.nFC_threshold is None or self.nCX_threshold is None:
-                raise ValueError("psi_N_inner_boundary=None needs nFC_threshold and nCX_threshold "
-                                 "(init_saarelmaconnor)")
         if self.model == "3D":
             for name in ("nFC_ic", "nCX_ic"):
                 if getattr(self, name) == "state":

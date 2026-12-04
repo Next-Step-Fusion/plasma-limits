@@ -11,10 +11,17 @@ from plasma_limits.pedestal_prediction.ESCAPE_interface import (EPEDConfig, EPED
 DATA_DIR = Path(__file__).parent / "data"
 
 
+# sc_params keys that ESCAPE_solve fills in from its defaults (SC_PARAM_DEFAULTS); the config doesn't give them.
+ESCAPE_DEFAULT_KEYS = {"nFC_threshold": None, "nCX_threshold": None}
+
+
 def _baseline_solve_kw(name):
-    """SOLVE_KW of iteration 0 of an ARC integration baseline (ESCAPE's ARC sc_params)."""
+    """SOLVE_KW of iteration 0 of an ARC integration baseline, without ESCAPE_DEFAULT_KEYS."""
     baseline = np.load(DATA_DIR / name, allow_pickle=True).item()
-    return baseline["iterations"][0]["SOLVE_KW"]
+    solve_kw = dict(baseline["iterations"][0]["SOLVE_KW"])
+    for key, default in ESCAPE_DEFAULT_KEYS.items():
+        assert solve_kw.pop(key) is default, key
+    return solve_kw
 
 
 def _assert_same_values_and_types(actual, expected):
@@ -85,11 +92,6 @@ def test_frozen_and_keyword_only(cls, name):
     ({"model": "3d"}, "model must be one of"),
     ({"model": "coupled"}, "model must be one of"),
     ({"implementation": "fem"}, "implementation must be one of"),
-    ({"model": "3D", "implementation": "firedrake", "psi_N_inner_boundary": None,
-      "nFC_threshold": 0.01, "nCX_threshold": 0.01}, "solve_coupled_nondim"),
-    ({"psi_N_inner_boundary": None}, "init_saarelmaconnor"),
-    ({"psi_N_inner_boundary": None, "nFC_threshold": 0.01}, "init_saarelmaconnor"),
-    ({"psi_N_inner_boundary": None, "nCX_threshold": 0.01}, "init_saarelmaconnor"),
     ({"model": "3D", "nFC_ic": "state"}, "nFC_ic='state'"),
     ({"model": "3D", "nCX_ic": "state"}, "nCX_ic='state'"),
     ({"initial_guess": "state"}, "initial_guess must be one of"),
@@ -109,7 +111,6 @@ def test_invalid_settings_rejected(settings, message):
     {},
     {"model": "3D", "implementation": "firedrake"},
     {"model": "3D", "implementation": "scipy"},
-    {"psi_N_inner_boundary": None, "nFC_threshold": 0.01, "nCX_threshold": 0.01},
     {"nFC_ic": "state", "nCX_ic": "state"},
     {"initial_guess": "tanh_linear", "psiN_pwg": 0.9, "tanh_center_psiN": 0.95},
     {"solver_kwargs": {"dne_method": "state", "ne_inner_bc": "neumann"}},

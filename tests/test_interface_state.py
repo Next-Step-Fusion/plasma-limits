@@ -8,9 +8,7 @@ from plasma_limits.pedestal_prediction.ESCAPE_interface import PedestalPlasmaSta
 
 REQUIRED = {"R", "Z", "psi", "psi_axis", "psi_boundary", "R_axis", "Z_axis", "Ip",
             "F", "q", "boundary", "psi_N_Te", "Te", "psi_N_ne", "ne", "Z_eff", "P_tot_e"}
-DEFAULTS = {"pressure": None, "psi_N_Ti": None, "Ti": None, "psi_N_ni": None, "ni": None,
-            "species": "D", "Z_i": 1, "T_rat": 1.0, "Ti_follows_Te": True,
-            "quasineutral": True, "regime": "PT H-mode", "ne_sep": None, "pol_norm": False}
+DEFAULTS = {"pressure": None, "species": "D", "Z_i": 1, "T_rat": 1.0, "ne_sep": None, "pol_norm": False}
 
 
 def _array_fields(state):
@@ -47,12 +45,11 @@ def test_frozen(synthetic_inputs):
 
 
 def test_arrays_are_float64_and_read_only(synthetic_inputs):
-    inputs = dict(synthetic_inputs, pressure=[0, 1, 2, 3, 4, 5],
-                  psi_N_Ti=synthetic_inputs["psi_N_Te"], Ti=synthetic_inputs["Te"])
+    inputs = dict(synthetic_inputs, pressure=[0, 1, 2, 3, 4, 5])
     state = PedestalPlasmaState(**inputs)
     arrays = _array_fields(state)
     assert set(arrays) == {"R", "Z", "psi", "F", "q", "pressure", "boundary",
-                           "psi_N_Te", "Te", "psi_N_ne", "ne", "psi_N_Ti", "Ti"}
+                           "psi_N_Te", "Te", "psi_N_ne", "ne"}
     for name, arr in arrays.items():
         assert arr.dtype == np.float64, name
         assert not arr.flags.writeable, name
@@ -94,11 +91,6 @@ INVALID = {
     "profile_one_point": (_set(psi_N_ne=[1.0], ne=[1e20]), "psi_N_ne must have at least 2 points"),
     "psi_N_not_increasing": (_set(psi_N_ne=[0.0, 0.2, 0.2, 0.6, 0.8, 1.0]), "psi_N_ne must increase strictly"),
     "psi_N_not_at_1": (lambda d: {"psi_N_Te": 0.9 * d["psi_N_Te"]}, "psi_N_Te must end at the separatrix"),
-    "Ti_without_grid": (lambda d: {"Ti": d["Te"]}, "give both psi_N_Ti and Ti"),
-    "ni_grid_only": (lambda d: {"psi_N_ni": d["psi_N_ne"]}, "give both psi_N_ni and ni"),
-    "Ti_bad_profile": (lambda d: {"psi_N_Ti": d["psi_N_Te"][::-1], "Ti": d["Te"]}, "psi_N_Ti must increase"),
-    "no_Ti_follows_Te": (_set(Ti_follows_Te=False), "Ti_follows_Te=False needs Ti"),
-    "no_ni_quasineutral": (_set(quasineutral=False), "quasineutral=False needs ni"),
     "species": (_set(species="T"), "species must be one of"),
 }
 
@@ -112,9 +104,7 @@ def test_invalid_input_raises(synthetic_inputs, change, match):
 def test_valid_input_passes(synthetic_inputs):
     d = synthetic_inputs
     PedestalPlasmaState(**d)
-    PedestalPlasmaState(**{**d, "pressure": np.zeros(6), "species": "D-T",
-                           "psi_N_Ti": d["psi_N_Te"], "Ti": d["Te"], "Ti_follows_Te": False,
-                           "psi_N_ni": d["psi_N_ne"], "ni": d["ne"], "quasineutral": False})
+    PedestalPlasmaState(**{**d, "pressure": np.zeros(6), "species": "D-T"})
     PedestalPlasmaState(**{**d, "psi_N_Te": np.append(d["psi_N_Te"][:-1], 1.0 - 1e-13),
                            "R": d["R"] * (1.0 + 1e-12 * np.arange(5))})
 
@@ -157,24 +147,13 @@ def test_equil_params_pressure(synthetic_inputs):
     np.testing.assert_array_equal(eq["pres"], pressure)
 
 
-KPROF_KEYS = {"T_e", "psin_Te", "n_e", "psin_ne"}
-KPROF_FIELDS = {"T_e": "Te", "psin_Te": "psi_N_Te", "n_e": "ne", "psin_ne": "psi_N_ne",
-                "T_i": "Ti", "psin_Ti": "psi_N_Ti", "n_i": "ni", "psin_ni": "psi_N_ni"}
+KPROF_FIELDS = {"T_e": "Te", "psin_Te": "psi_N_Te", "n_e": "ne", "psin_ne": "psi_N_ne"}
 
 
-@pytest.mark.parametrize("with_Ti, with_ni", [(False, False), (True, False), (False, True), (True, True)])
-def test_kprof_params_keys_and_values(synthetic_inputs, with_Ti, with_ni):
-    d = dict(synthetic_inputs)
-    expected = set(KPROF_KEYS)
-    if with_Ti:
-        d.update(psi_N_Ti=d["psi_N_Te"], Ti=0.8 * d["Te"])
-        expected |= {"T_i", "psin_Ti"}
-    if with_ni:
-        d.update(psi_N_ni=d["psi_N_ne"], ni=0.9 * d["ne"])
-        expected |= {"n_i", "psin_ni"}
-    state = PedestalPlasmaState(**d)
+def test_kprof_params_keys_and_values(synthetic_inputs):
+    state = PedestalPlasmaState(**synthetic_inputs)
     kprof = state._to_kprof_params()
-    assert set(kprof) == expected
+    assert set(kprof) == set(KPROF_FIELDS)
     for key, value in kprof.items():
         np.testing.assert_array_equal(value, getattr(state, KPROF_FIELDS[key]), err_msg=key)
 
@@ -200,17 +179,14 @@ GEOMETRY_CLOSE = ("gradr_fsa", "gradr2_fsa")
 
 
 def test_solve_keywords_mapping(synthetic_inputs):
-    """Each keyword and its value, with values that differ from the defaults."""
-    psi_N = synthetic_inputs["psi_N_Te"]
-    state = PedestalPlasmaState(**synthetic_inputs, species="D-T", Z_i=2, T_rat=1.3, Ti_follows_Te=False,
-                                psi_N_Ti=psi_N, Ti=np.linspace(4.0, 0.2, 6), quasineutral=False,
-                                psi_N_ni=psi_N, ni=np.linspace(9e19, 2e19, 6), regime="NT", ne_sep=4e19,
+    """Each keyword and its value, with values that differ from the defaults. The flags are fixed."""
+    state = PedestalPlasmaState(**synthetic_inputs, species="D-T", Z_i=2, T_rat=1.3, ne_sep=4e19,
                                 pol_norm=True)
     keywords = state._solve_keywords()
     arrays = {key: keywords.pop(key) for key in ("equil_params", "kprof_params")}
-    assert keywords == {"Z_i": 2, "Z_eff": 1.5, "P_tot_e": 1e7, "quasineutral_flag": False,
-                        "T_rat_flag": False, "T_rat": 1.3, "pol_norm": True, "species": "D-T",
-                        "regime_flag": "NT"}
+    assert keywords == {"Z_i": 2, "Z_eff": 1.5, "P_tot_e": 1e7, "quasineutral_flag": True,
+                        "T_rat_flag": True, "T_rat": 1.3, "pol_norm": True, "species": "D-T",
+                        "regime_flag": "PT H-mode"}
     assert arrays["equil_params"].keys() == state._to_equil_params().keys()
     assert arrays["kprof_params"].keys() == state._to_kprof_params().keys()
 
@@ -233,16 +209,9 @@ def test_escape_takes_plasma_options(arc_state):
     """ESCAPE built from states with non-default plasma options stores them."""
     from escape.ESCAPE.ESCAPE_api import ESCAPE
 
-    Ti, ni = 0.8 * arc_state.Te, 0.9 * arc_state.ne
-    state = dataclasses.replace(arc_state, psi_N_Ti=arc_state.psi_N_Te, Ti=Ti, Ti_follows_Te=False,
-                                psi_N_ni=arc_state.psi_N_ne, ni=ni, quasineutral=False,
-                                species="D-T", Z_i=2, regime="NT")
+    state = dataclasses.replace(arc_state, species="D-T", Z_i=2, T_rat=1.2)
     escape_state = ESCAPE(**state._solve_keywords(), verbose=False)
-    np.testing.assert_array_equal(escape_state.T_i, Ti)
-    np.testing.assert_array_equal(escape_state.n_i, ni)
-    assert (escape_state.T_rat_flag, escape_state.quasineutral_flag) == (False, False)
-    assert (escape_state.M_eff, escape_state.Z_i, escape_state.regime_flag) == (2.5, 2, "NT")
-
-    escape_state = ESCAPE(**dataclasses.replace(arc_state, T_rat=1.2)._solve_keywords(), verbose=False)
     np.testing.assert_array_equal(escape_state.T_i, arc_state.Te * 1.2)
     np.testing.assert_array_equal(escape_state.n_i, arc_state.ne)
+    assert (escape_state.T_rat_flag, escape_state.quasineutral_flag) == (True, True)
+    assert (escape_state.M_eff, escape_state.Z_i, escape_state.regime_flag) == (2.5, 2, "PT H-mode")
