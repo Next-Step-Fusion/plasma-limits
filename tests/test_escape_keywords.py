@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 SOLVE_ONLY_KEYS = ("sc_params", "epednn_params", "ESCAPE_iter_max", "ESCAPE_tol_max")
-CALLBACK_ONLY_KEYS = ("betan", "T_e_pres")
+CALLBACK_ONLY_KEYS = ("betan",)
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_escape_solve_passes_injected_model(driver, load_calls, fake_eped, tmp_p
     state = ESCAPE_solve(**inputs, out_dir=str(tmp_path), epednn_model=sentinel)
     assert load_calls == []
     assert state.epednn_model is sentinel
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["ne_and_Te_iter_0.npy"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ESCAPE_iter_0.npy"]
 
 
 def _run_two_iterations(driver, mp, out_dir):
@@ -123,14 +123,14 @@ def callback_run(driver, tmp_path_factory):
         mp.setattr(ESCAPE, "solve_scmodel", recording_solve)
         calls = _run_two_iterations(driver, mp, str(out_dir))
 
-    saved = [np.load(out_dir / f"ne_and_Te_iter_{k}.npy", allow_pickle=True).item() for k in range(2)]
+    saved = [np.load(out_dir / f"ESCAPE_iter_{k}.npy", allow_pickle=True).item() for k in range(2)]
     return dict(calls=calls, saved=saved, solver_T_e_pres=solver_T_e_pres, out_dir=out_dir)
 
 
 def test_on_iteration_called_once_per_iteration(callback_run):
     assert [k for k, _ in callback_run["calls"]] == [0, 1]
     assert sorted(p.name for p in callback_run["out_dir"].iterdir()) == [
-        "ne_and_Te_iter_0.npy", "ne_and_Te_iter_1.npy"]
+        "ESCAPE_iter_0.npy", "ESCAPE_iter_1.npy"]
 
 
 def test_on_iteration_sol_equals_saved_file(callback_run, driver, diff):

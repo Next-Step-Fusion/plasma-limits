@@ -19,8 +19,10 @@ ESCAPE is imported lazily, on first use, so importing this module needs only
 the standard library and numpy.
 
 ESCAPE must be an editable install from an ESCAPE checkout, because it finds
-its Julia EPEDNN model relative to its own source files. ``ESCAPE_ROOT`` is
-that checkout, or None if ESCAPE isn't installed.
+the EPED_SPARC model weights relative to its own source files. On the first
+load of EPED1, juliapkg downloads Julia (if necessary) and EPEDNN.jl from
+GitHub, so that load needs network access. ``ESCAPE_ROOT`` is that checkout,
+or None if ESCAPE isn't installed.
 """
 import copy
 import dataclasses

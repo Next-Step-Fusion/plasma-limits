@@ -1,7 +1,8 @@
 """Run ESCAPE once on the ARC example inputs and save the per-iteration results.
 
 The inputs copy ESCAPE's examples/device_prediction/ARC/scan_SCfp_ESCAPE_ARC.py
-(cited as ``ARC:<line>``), with the 1D scipy model or the 3D Firedrake model.
+at ESCAPE commit 2833cc6 (cited as ``ARC:<line>``), with the 1D scipy model or
+the 3D Firedrake model. The input files are in examples/device_prediction/ARC/inputs/.
 EPED1 runs through Julia.
 
 Usage:  python tests/arc_integration_driver.py <out_dir> <result_file>
@@ -37,7 +38,7 @@ from escape.epednn.epednn_call import load_epednn_model
 from escape.helpers.parse_equil import mhd_load
 
 ESCAPE_ROOT = Path(__file__).resolve().parents[1] / "dependencies" / "ESCAPE"
-ARC_DIR = ESCAPE_ROOT / "examples" / "device_prediction" / "ARC"
+ARC_DIR = ESCAPE_ROOT / "examples" / "device_prediction" / "ARC" / "inputs"
 PLAIN_SCALARS = (np.generic, bool, int, float, complex, str, type(None))
 N_ITER = 5  # ARC:130
 
@@ -199,7 +200,7 @@ def _run_interface(out_dir, state_file, model):
 def _read_iteration_files(out_dir):
     iters = []
     for k in range(N_ITER):
-        path = Path(out_dir) / f"ne_and_Te_iter_{k}.npy"
+        path = Path(out_dir) / f"ESCAPE_iter_{k}.npy"
         if not path.exists():
             break
         iters.append(plain(np.load(path, allow_pickle=True).item()))

@@ -42,7 +42,6 @@ def test_installed_escape_imports():
     assert result["loaded"] == []
     assert result["path_unchanged"]
     assert result["epednn_root"] == str(ESCAPE_ROOT)
-    assert (ESCAPE_ROOT / "dependencies" / "EPEDNN.jl").is_dir()
     assert result["adas_dat"] == ["ccd96_d.dat", "scd12_h.dat"]
     assert result["radas_data"]
 
@@ -70,7 +69,7 @@ def test_no_old_imports_left():
 
     sources = [p for p in ESCAPE_ROOT.rglob("*")
                if p.suffix in (".py", ".ipynb")
-               and not {"old", "dependencies"} & set(p.relative_to(ESCAPE_ROOT).parts)]
+               and not {"dependencies"} & set(p.relative_to(ESCAPE_ROOT).parts)]
     old_imports = ("from helpers.", "import helpers", "from ESCAPE.helpers.", '"from helpers.',
                    "from src.", "import src.", '"from src.', '"import src.', '"# from src.')
     offenders = [str(p.relative_to(ESCAPE_ROOT)) for p in sources
@@ -82,4 +81,4 @@ def test_src_holds_only_known_packages():
     """The editable install puts ESCAPE_ROOT/src on sys.path, so every folder there is importable."""
     folders = {d.name for d in (ESCAPE_ROOT / "src").iterdir()
                if d.is_dir() and d.name != "__pycache__" and not d.name.endswith(".egg-info")}
-    assert folders == {"escape", "old"}
+    assert folders == {"escape"}

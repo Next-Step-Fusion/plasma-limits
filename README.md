@@ -23,8 +23,8 @@ pip install /path/to/plasma-limits            # or: pip install -e /path/to/plas
 ```
 
 This is enough for `plasma_limits.density_limit`. The pedestal prediction also needs ESCAPE.
-Install it first, as an editable install from an ESCAPE checkout (ESCAPE finds its Julia
-EPEDNN model relative to its source files):
+Install it first, as an editable install from an ESCAPE checkout (ESCAPE finds the `EPED_SPARC`
+model weights relative to its source files):
 
 ```bash
 pip install -e "/path/to/plasma-limits/dependencies/ESCAPE[eped1]"
@@ -79,6 +79,8 @@ Notes:
   `implementation='firedrake'` need Firedrake; see the ESCAPE documentation for its installation.
 - Load the EPED model once with `load_eped_model`, and give the same `EPEDModel` to each run of a
   scan or a time loop. Each call of `load_eped_model` loads the model again.
+- On the first load of EPED1, juliapkg downloads Julia (if necessary) and EPEDNN.jl from GitHub.
+  This needs network access.
 - EPED1 runs in Julia, which is not safe across `fork`. For parallel runs, start the processes
   with `spawn` (`multiprocessing.get_context("spawn")`).
 - With the 3D model, `implementation='firedrake'` and `SCConfig(verbose=True)`, ESCAPE saves one

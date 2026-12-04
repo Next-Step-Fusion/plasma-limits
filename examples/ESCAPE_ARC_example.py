@@ -1,7 +1,7 @@
 """Run ESCAPE on ARC with the in-memory interface (1D scipy model, EPED1).
 
-The inputs are the files of ESCAPE's ARC example: the g-file geqdsk-ARCv3a and
-the digitized profiles ARC_ne.csv and ARC_Te.csv. This script reads them and
+The inputs are the files of ESCAPE's ARC example (examples/device_prediction/ARC/inputs/):
+the g-file geqdsk-ARCv3a and the digitized profiles ARC_ne.csv and ARC_Te.csv. This script reads them and
 fills in a PedestalPlasmaState. run_escape writes no file. The script saves
 the plot of the profiles to outputs/ in the working directory.
 
@@ -95,7 +95,7 @@ def plot_history(result, path):
 
 
 if __name__ == "__main__":
-    state = arc_state(ESCAPE_ROOT / "examples" / "device_prediction" / "ARC")
+    state = arc_state(ESCAPE_ROOT / "examples" / "device_prediction" / "ARC" / "inputs")
 
     # Load EPED once. In a scan or a time loop, give the same model to each run.
     eped = load_eped_model()
