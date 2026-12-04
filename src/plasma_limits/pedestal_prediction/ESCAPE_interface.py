@@ -267,7 +267,6 @@ class PedestalPlasmaState:
             "Z_i": self.Z_i,
             "Z_eff": self.Z_eff,
             "P_tot_e": self.P_tot_e,
-            "ne_x0": self.ne_sep,
             "quasineutral_flag": self.quasineutral,
             "T_rat_flag": self.Ti_follows_Te,
             "T_rat": self.T_rat,
@@ -330,8 +329,8 @@ class SCConfig:
         psiN_pwg: pedestal top (1 - pedestal width) [psi_N], for 'tanh_linear'.
     solver_kwargs: more solver keywords (for example dne_method, ne_inner_bc),
         added to the sc_params as they are. The config keeps a read-only copy.
-        A key must not be a field name, 'tanh_center' or 'x_pwg': set these
-        through the fields.
+        A key must not be a field name, 'tanh_center', 'x_pwg' or 'ne_x0': set
+        these through the fields (ne_x0 through PedestalPlasmaState.ne_sep).
 
     The constructor raises ValueError on settings that make ESCAPE crash
     after the setup of the run. Numbers are not checked.
@@ -408,11 +407,12 @@ class SCConfig:
         if self.initial_guess == "tanh_linear" and self.psiN_pwg is None:
             raise ValueError("initial_guess='tanh_linear' needs psiN_pwg (build_ne_initial_guess)")
 
-        reserved = {f.name for f in dataclasses.fields(self)} | {"tanh_center", "x_pwg"}
+        reserved = {f.name for f in dataclasses.fields(self)} | {"tanh_center", "x_pwg", "ne_x0"}
         clashes = sorted(reserved & set(self.solver_kwargs))
         if clashes:
             raise ValueError(f"solver_kwargs must not contain {clashes}: set them through the "
-                             "SCConfig fields (tanh_center and x_pwg through tanh_center_psiN and psiN_pwg)")
+                             "SCConfig fields (tanh_center and x_pwg through tanh_center_psiN and psiN_pwg), "
+                             "and ne_x0 through PedestalPlasmaState.ne_sep")
 
     def _check_firedrake(self, available, error):
         """Raise ImportError, caused by error, if the run needs Firedrake and it is not available.
@@ -426,9 +426,10 @@ class SCConfig:
     def to_params(self):
         """The sc_params dict for ESCAPE_solve, with free_params as a plain dict.
 
-        ESCAPE_solve changes the dict that it gets (initial_guess, tanh_center,
-        x_pwg), and a changed dict changes the next run that uses it. Thus each
-        call returns a new dict, with deep copies of the solver_kwargs values.
+        ESCAPE_solve merges its defaults into a shallow copy of the dict and
+        changes only that copy. The solver_kwargs values in the copy are still
+        shared, so each call returns a new dict, with deep copies of the
+        solver_kwargs values.
         """
         params = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)
                   if f.name not in _SOLVE_KEYWORD_FIELDS and f.name != "solver_kwargs"}
@@ -719,10 +720,14 @@ def run_escape(plasma, eped, sc=SCConfig(), *, max_iter=500, tol=1e-5, on_iterat
         if on_iteration is not None:
             on_iteration(record)
 
+    sc_params = sc.to_params()
+    if plasma.ne_sep is not None:
+        sc_params["ne_x0"] = plasma.ne_sep
+
     try:
         with plt.ioff():
             state = ESCAPE_solve(
-                sc_params=sc.to_params(),
+                sc_params=sc_params,
                 epednn_params={"epednn_model": eped.config.name, "pres_gfile": eped.config.pres_gfile},
                 **sc._solve_keywords(),
                 **plasma._solve_keywords(),

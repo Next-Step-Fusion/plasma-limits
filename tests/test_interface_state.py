@@ -208,7 +208,7 @@ def test_solve_keywords_mapping(synthetic_inputs):
                                 pol_norm=True)
     keywords = state._solve_keywords()
     arrays = {key: keywords.pop(key) for key in ("equil_params", "kprof_params")}
-    assert keywords == {"Z_i": 2, "Z_eff": 1.5, "P_tot_e": 1e7, "ne_x0": 4e19, "quasineutral_flag": False,
+    assert keywords == {"Z_i": 2, "Z_eff": 1.5, "P_tot_e": 1e7, "quasineutral_flag": False,
                         "T_rat_flag": False, "T_rat": 1.3, "pol_norm": True, "species": "D-T",
                         "regime_flag": "NT"}
     assert arrays["equil_params"].keys() == state._to_equil_params().keys()
@@ -236,15 +236,13 @@ def test_escape_takes_plasma_options(arc_state):
     Ti, ni = 0.8 * arc_state.Te, 0.9 * arc_state.ne
     state = dataclasses.replace(arc_state, psi_N_Ti=arc_state.psi_N_Te, Ti=Ti, Ti_follows_Te=False,
                                 psi_N_ni=arc_state.psi_N_ne, ni=ni, quasineutral=False,
-                                ne_sep=4e19, species="D-T", Z_i=2, regime="NT")
+                                species="D-T", Z_i=2, regime="NT")
     escape_state = ESCAPE(**state._solve_keywords(), verbose=False)
     np.testing.assert_array_equal(escape_state.T_i, Ti)
     np.testing.assert_array_equal(escape_state.n_i, ni)
     assert (escape_state.T_rat_flag, escape_state.quasineutral_flag) == (False, False)
-    assert (escape_state.ne_x0, escape_state.ne_x0_manual) == (4e19, True)
     assert (escape_state.M_eff, escape_state.Z_i, escape_state.regime_flag) == (2.5, 2, "NT")
 
     escape_state = ESCAPE(**dataclasses.replace(arc_state, T_rat=1.2)._solve_keywords(), verbose=False)
     np.testing.assert_array_equal(escape_state.T_i, arc_state.Te * 1.2)
     np.testing.assert_array_equal(escape_state.n_i, arc_state.ne)
-    assert (escape_state.ne_x0, escape_state.ne_x0_manual) == (arc_state.ne[-1], False)

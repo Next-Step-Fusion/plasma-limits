@@ -9,8 +9,10 @@ Firedrake, and compares with arc_3d_baseline.npy.
 Under coverage tracing, EPED1 gives a pedestal width that differs by 1 ULP in
 iteration 4, so the exact comparisons with the 1D baseline fail.
 """
+import dataclasses
 import pickle
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +51,20 @@ def test_pres_gfile_needs_pressure(synthetic_inputs):
 def test_max_iter_at_least_one(arc_state):
     with pytest.raises(ValueError, match="max_iter"):
         run_escape(arc_state, UNUSED_EPED, max_iter=0)
+
+
+@pytest.mark.parametrize("ne_sep", [None, 4e19])
+def test_ne_sep_is_given_as_sc_params_ne_x0(arc_state, monkeypatch, ne_sep):
+    import escape.ESCAPE.ESCAPE_solve  # noqa: F401
+
+    calls = []
+    monkeypatch.setattr(sys.modules["escape.ESCAPE.ESCAPE_solve"], "ESCAPE_solve",
+                        lambda **kwargs: calls.append(kwargs))
+    run_escape(dataclasses.replace(arc_state, ne_sep=ne_sep), UNUSED_EPED)
+    (kwargs,) = calls
+    assert "ne_x0" not in kwargs
+    assert kwargs["sc_params"].get("ne_x0") == ne_sep
+    assert ("ne_x0" in kwargs["sc_params"]) == (ne_sep is not None)
 
 
 def test_firedrake_checked_before_run(arc_state, monkeypatch):

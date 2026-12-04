@@ -98,6 +98,7 @@ def test_frozen_and_keyword_only(cls, name):
     ({"solver_kwargs": {"initial_guess": "tanh"}}, r"\['initial_guess'\]"),
     ({"solver_kwargs": {"free_params": {}}}, r"\['free_params'\]"),
     ({"solver_kwargs": {"tanh_center": -0.01, "x_pwg": -0.02}}, r"\['tanh_center', 'x_pwg'\]"),
+    ({"solver_kwargs": {"ne_x0": 4e19}}, r"\['ne_x0'\].*ne_sep"),
 ])
 def test_invalid_settings_rejected(settings, message):
     with pytest.raises(ValueError, match=message):
