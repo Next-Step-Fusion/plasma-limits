@@ -5,32 +5,43 @@ Python library for computing tokamak plasma density limits for advanced scenario
 ## Installation
 
 Requires Python ≥ 3.11. The package is `plasma_limits`, with the subpackages
-`plasma_limits.density_limit` and `plasma_limits.pedestal_prediction`.
+`plasma_limits.density_limit` and `plasma_limits.pedestal_prediction`. The installation below
+gives all models: the density limit, and the pedestal prediction with ESCAPE (1D model, scipy)
+and EPED1.
+
+ESCAPE comes from the git submodule `dependencies/ESCAPE`. Get it first:
+
+```bash
+git submodule update --init --recursive dependencies/ESCAPE
+```
 
 ### Development (this repository, with [uv](https://docs.astral.sh/uv/))
 
 ```bash
-git submodule update --init --recursive dependencies/ESCAPE
 uv sync
 ```
 
 `uv sync` installs plasma-limits and ESCAPE (from `dependencies/ESCAPE`) as editable packages.
+Without the submodule, `uv sync` fails.
 
 ### In another Python environment
 
 ```bash
+pip install -e "/path/to/plasma-limits/dependencies/ESCAPE[eped1]"
 pip install /path/to/plasma-limits            # or: pip install -e /path/to/plasma-limits
 ```
 
-This is enough for `plasma_limits.density_limit`. The pedestal prediction also needs ESCAPE.
-Install it first, as an editable install from an ESCAPE checkout (ESCAPE finds the `EPED_SPARC`
-model weights relative to its source files):
+ESCAPE must be an editable install, because it finds the `EPED_SPARC` model weights relative to
+its source files. ESCAPE is not a dependency of the package: the PyPI package `escape` is an
+unrelated project.
 
-```bash
-pip install -e "/path/to/plasma-limits/dependencies/ESCAPE[eped1]"
-```
+### Optional
 
-ESCAPE is not a dependency of the package: the PyPI package `escape` is an unrelated project.
+- The 3D model and `implementation='firedrake'` need Firedrake.
+- The `EPED_SPARC` model needs `epednn_mit` with TensorFlow (Python ≥ 3.12), from
+  `dependencies/ESCAPE/dependencies/epednn_mit`.
+
+See the ESCAPE documentation for their installation.
 
 ## Usage
 
@@ -53,7 +64,7 @@ ESCAPE was created by John Anthony Labbate and Andrew Oak Nelson.
 
 The interface reads and writes no files: you give all inputs as arrays, and you get the results
 as objects. The only files that are read are the EPED model weights and the atomic-rate tables
-that come with ESCAPE. Install ESCAPE as described in [Installation](#installation).
+that come with ESCAPE.
 
 | Name | Purpose |
 |---|---|
