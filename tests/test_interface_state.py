@@ -140,6 +140,12 @@ def test_valid_input_passes(synthetic_inputs):
                            "R": d["R"] * (1.0 + 1e-12 * np.arange(5))})
 
 
+def test_float32_grid_passes(synthetic_inputs):
+    grid = np.linspace(0.8, 2.1, 65).astype(np.float32)
+    state = PedestalPlasmaState(**{**synthetic_inputs, "R": grid, "Z": grid - 1.45, "psi": np.zeros((65, 65))})
+    np.testing.assert_array_equal(state.R, grid)
+
+
 EQUIL_PARAMS_KEYS = {"nr", "nz", "rleft", "rdim", "zmid", "zdim", "psirz", "raxis", "zaxis",
                   "psimag", "psibry", "fpol", "qpsi", "pres", "ip", "rzout"}
 GRID_SCALARS = ("rleft", "rdim", "zmid", "zdim")

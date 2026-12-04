@@ -54,7 +54,7 @@ _ARRAY_FIELDS = ("R", "Z", "psi", "F", "q", "pressure", "boundary",
                  "psi_N_Te", "Te", "psi_N_ne", "ne")
 _PROFILE_PAIRS = (("psi_N_Te", "Te"), ("psi_N_ne", "ne"))
 _SPECIES = ("D", "D-T")
-_GRID_RTOL = 1e-9
+_GRID_ATOL = 1e-6  # Fraction of the grid span. It is larger than float32 rounding.
 _PSI_N_END_TOL = 1e-12
 
 
@@ -65,7 +65,7 @@ def _check_uniform_grid(name, x):
     step = np.diff(x)
     if not np.all(step > 0):
         raise ValueError(f"{name} must increase strictly")
-    if not np.allclose(step, (x[-1] - x[0]) / (len(x) - 1), rtol=_GRID_RTOL, atol=0.0):
+    if not np.allclose(x, np.linspace(x[0], x[-1], len(x)), rtol=0.0, atol=_GRID_ATOL * (x[-1] - x[0])):
         raise ValueError(f"{name} must be uniform: ESCAPE rebuilds it with linspace from its end points")
 
 
