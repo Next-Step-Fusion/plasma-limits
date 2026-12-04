@@ -52,7 +52,8 @@ ESCAPE_ROOT = _escape_root()
 
 _ARRAY_FIELDS = ("R", "Z", "psi", "F", "q", "pressure", "boundary",
                  "psi_N_Te", "Te", "psi_N_ne", "ne")
-_PROFILE_PAIRS = (("psi_N_Te", "Te"), ("psi_N_ne", "ne"))
+# ESCAPE refuses an ne profile with fewer than 3 points on each run (bc_ig_helpers._input_ne_profile).
+_PROFILES = (("psi_N_Te", "Te", 2), ("psi_N_ne", "ne", 3))
 _SPECIES = ("D", "D-T")
 _GRID_ATOL = 1e-6  # Fraction of the grid span. It is larger than float32 rounding.
 _PSI_N_END_TOL = 1e-12
@@ -69,13 +70,13 @@ def _check_uniform_grid(name, x):
         raise ValueError(f"{name} must be uniform: ESCAPE rebuilds it with linspace from its end points")
 
 
-def _check_profile(grid_name, grid, name, values):
+def _check_profile(grid_name, grid, name, values, min_points):
     if grid.ndim != 1 or values.ndim != 1:
         raise ValueError(f"{grid_name} and {name} must be 1D arrays")
     if len(grid) != len(values):
         raise ValueError(f"len({grid_name}) = {len(grid)} != len({name}) = {len(values)}")
-    if len(grid) < 2:
-        raise ValueError(f"{grid_name} must have at least 2 points")
+    if len(grid) < min_points:
+        raise ValueError(f"{grid_name} must have at least {min_points} points")
     if not np.all(np.diff(grid) > 0):
         raise ValueError(f"{grid_name} must increase strictly")
     if abs(grid[-1] - 1.0) > _PSI_N_END_TOL:
@@ -180,7 +181,7 @@ class PedestalPlasmaState:
         boundary (N, 2): LCFS points (R, Z) [m].
     Kinetic profiles (each psi_N grid increases strictly and ends at 1):
         psi_N_Te, Te: electron temperature [keV].
-        psi_N_ne, ne: electron density [m^-3].
+        psi_N_ne, ne: electron density [m^-3], at least 3 points.
         ESCAPE sets Ti = T_rat * Te and ni = ne.
     Species and parameters:
         species: 'D' or 'D-T'. Sets the effective ion mass (2.0 or 2.5).
@@ -272,8 +273,8 @@ class PedestalPlasmaState:
         if self.boundary.ndim != 2 or self.boundary.shape[1] != 2 or len(self.boundary) < 3:
             raise ValueError(f"boundary must have shape (N, 2) with N >= 3, got {self.boundary.shape}")
 
-        for grid_name, name in _PROFILE_PAIRS:
-            _check_profile(grid_name, getattr(self, grid_name), name, getattr(self, name))
+        for grid_name, name, min_points in _PROFILES:
+            _check_profile(grid_name, getattr(self, grid_name), name, getattr(self, name), min_points)
 
         if self.species not in _SPECIES:
             raise ValueError(f"species must be one of {_SPECIES}, got {self.species!r}")

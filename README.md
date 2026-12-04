@@ -38,8 +38,8 @@ unrelated project.
 ### Optional
 
 - The 3D model and `implementation='firedrake'` need Firedrake.
-- The `EPED_SPARC` model needs `epednn_mit` with TensorFlow (Python ≥ 3.12), from
-  `dependencies/ESCAPE/dependencies/epednn_mit`.
+- The `EPED_SPARC` model needs TensorFlow (`pip install tensorflow`). ESCAPE loads `epednn_mit`
+  from `dependencies/ESCAPE/dependencies/epednn_mit/src`; you do not install it.
 
 See the ESCAPE documentation for their installation.
 

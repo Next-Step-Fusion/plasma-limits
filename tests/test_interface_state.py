@@ -115,7 +115,8 @@ INVALID = {
     "boundary_short": (lambda d: {"boundary": d["boundary"][:2]}, "N >= 3"),
     "profile_2d": (lambda d: {"Te": d["Te"].reshape(2, 3)}, "psi_N_Te and Te must be 1D"),
     "profile_length": (lambda d: {"Te": d["Te"][:5]}, r"len\(psi_N_Te\) = 6 != len\(Te\) = 5"),
-    "profile_one_point": (_set(psi_N_ne=[1.0], ne=[1e20]), "psi_N_ne must have at least 2 points"),
+    "Te_one_point": (_set(psi_N_Te=[1.0], Te=[0.1]), "psi_N_Te must have at least 2 points"),
+    "ne_two_points": (_set(psi_N_ne=[0.8, 1.0], ne=[1e20, 3e19]), "psi_N_ne must have at least 3 points"),
     "psi_N_not_increasing": (_set(psi_N_ne=[0.0, 0.2, 0.2, 0.6, 0.8, 1.0]), "psi_N_ne must increase strictly"),
     "psi_N_not_at_1": (lambda d: {"psi_N_Te": 0.9 * d["psi_N_Te"]}, "psi_N_Te must end at the separatrix"),
     "species": (_set(species="T"), "species must be one of"),
@@ -136,6 +137,7 @@ def test_valid_input_passes(synthetic_inputs):
     d = synthetic_inputs
     PedestalPlasmaState(**d)
     PedestalPlasmaState(**{**d, "pressure": np.zeros(6), "species": "D-T"})
+    PedestalPlasmaState(**{**d, "psi_N_Te": [0.8, 1.0], "Te": [1.0, 0.1]})
     PedestalPlasmaState(**{**d, "psi_N_Te": np.append(d["psi_N_Te"][:-1], 1.0 - 1e-13),
                            "R": d["R"] * (1.0 + 1e-12 * np.arange(5))})
 
