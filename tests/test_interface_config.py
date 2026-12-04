@@ -13,14 +13,18 @@ DATA_DIR = Path(__file__).parent / "data"
 
 # sc_params keys that ESCAPE_solve fills in from its defaults (SC_PARAM_DEFAULTS); the config doesn't give them.
 ESCAPE_DEFAULT_KEYS = {"nFC_threshold": None, "nCX_threshold": None}
+# sc_params keys that ESCAPE_solve writes before iteration 0 (the fixed n_e boundary values).
+ESCAPE_WRITTEN_KEYS = ("dne_method", "dne_dx_bc", "dne_dx_neginf")
 
 
 def _baseline_solve_kw(name):
-    """SOLVE_KW of iteration 0 of an ARC integration baseline, without ESCAPE_DEFAULT_KEYS."""
+    """SOLVE_KW of iteration 0 of an ARC integration baseline, without the keys that ESCAPE adds."""
     baseline = np.load(DATA_DIR / name, allow_pickle=True).item()
     solve_kw = dict(baseline["iterations"][0]["SOLVE_KW"])
     for key, default in ESCAPE_DEFAULT_KEYS.items():
         assert solve_kw.pop(key) is default, key
+    for key in ESCAPE_WRITTEN_KEYS:
+        solve_kw.pop(key, None)
     return solve_kw
 
 

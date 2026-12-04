@@ -93,7 +93,7 @@ def _fields(record):
 def _as_sol(record, sol_keys):
     """The record with ESCAPE's iteration-dict keys, as in the baseline file."""
     fields = _fields(record)
-    sol = {key: fields[name] for name, key in sol_keys.items() if key != "T_e_pres"}
+    sol = {key: fields[name] for name, key in sol_keys.items()}
     if fields["loop_tol"] is not None:
         sol["loop_tol"] = fields["loop_tol"]
     return sol
@@ -141,7 +141,7 @@ def test_run_callback_and_no_side_effects(full_run):
 
 @pytest.mark.slow
 def test_run_stops_on_tol(arc_state, eped1, arc_1d_iterations, sol_keys, diff, tmp_path, monkeypatch):
-    """Baseline loop_tol of iteration 1 is 0.272, so tol=0.3 stops there.
+    """Baseline loop_tol of iteration 1 is 0.340, so tol=0.35 stops there.
 
     ESCAPE loads EPED through epednn_call.load_epednn_model, which raises here:
     the run uses the given EPEDModel and loads no model.
@@ -154,7 +154,7 @@ def test_run_stops_on_tol(arc_state, eped1, arc_1d_iterations, sol_keys, diff, t
 
     monkeypatch.setattr(epednn_call, "load_epednn_model", no_load)
     monkeypatch.chdir(tmp_path)
-    result = run_escape(arc_state, eped1, max_iter=N_BASELINE_ITER, tol=0.3, keep_state=True)
+    result = run_escape(arc_state, eped1, max_iter=N_BASELINE_ITER, tol=0.35, keep_state=True)
     assert result.n_iter == 2
     assert result.converged is True
     _assert_records_equal_baseline(result.history, arc_1d_iterations, sol_keys, diff)

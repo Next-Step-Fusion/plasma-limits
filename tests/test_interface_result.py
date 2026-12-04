@@ -16,8 +16,8 @@ from plasma_limits.pedestal_prediction.ESCAPE_interface import (ESCAPEResult, ES
 
 @pytest.fixture
 def sols(arc_1d_iterations):
-    """The baseline iteration dicts with the two keys that only on_iteration gets."""
-    return [{**copy.deepcopy(it), "betan": np.array([1.5 + k]), "T_e_pres": np.full_like(it["psi_N"], 100.0 + k)}
+    """The baseline iteration dicts with betan, the key that only on_iteration gets."""
+    return [{**copy.deepcopy(it), "betan": np.array([1.5 + k])}
             for k, it in enumerate(arc_1d_iterations)]
 
 
@@ -57,8 +57,10 @@ def test_record_does_not_follow_later_changes_of_sol(records, sols, arc_1d_itera
     sol["SOLVE_KW"]["free_params"]["C_KBM"] = -1.0
     sol["diagnostics"]["picard_info"]["history"][0]["alpha_bar"] = -1.0
     sol["diagnostics"]["hat_x_sol"][0] = -1.0
+    sol["ne_bcs_fixed"]["ne_x0"] = -1.0
     expected = arc_1d_iterations[1]
     assert diff(records[1].params, expected["SOLVE_KW"]) == []
+    assert diff(records[1].ne_bcs, expected["ne_bcs_fixed"]) == []
     assert diff(records[1].diagnostics, expected["diagnostics"]) == []
 
 

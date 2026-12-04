@@ -24,7 +24,8 @@ RECORD_ARRAY_KEYS = {"x": "x", "ne_x": "ne", "nFC": "nFC", "nCX": "nCX", "psi_N_
                      "psi_N_Te": "psi_Te_eval", "Te": "T_e"}
 RECORD_VALUE_KEYS = {"Te_ped_eV": "Te_ped_eV", "ne_ped": "ne_ped_val", "psi_ped": "psi_ped",
                      "pedestal_height": "pedestal_height", "pedestal_width": "pedestal_width",
-                     "model": "model", "implementation": "implementation", "params": "SOLVE_KW"}
+                     "model": "model", "implementation": "implementation", "params": "SOLVE_KW",
+                     "ne_bcs": "ne_bcs_fixed", "ped_width_method": "ped_width_method"}
 
 
 def _load_npy_dict(path):

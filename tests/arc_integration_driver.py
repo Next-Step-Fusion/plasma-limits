@@ -17,8 +17,8 @@ Modes:
 - file: ESCAPE_solve with its default arguments, as the author's drivers call it.
 - memory: the in-memory keywords: the EPEDNN model is loaded with
   load_epednn_model and given to ESCAPE_solve as epednn_model, out_dir=None,
-  and the iterations come from on_iteration. The two keys that
-  on_iteration adds (betan, T_e_pres) are moved to result['extras'], so
+  and the iterations come from on_iteration. The key that
+  on_iteration adds (betan) is moved to result['extras'], so
   result['iterations'] has the same form as in file mode.
 - interface: plasma_limits' run_escape on the PedestalPlasmaState pickled in
   <file> (not the ARC inputs above), with <out_dir> as the working
@@ -173,7 +173,7 @@ def main(out_dir, result_file, model='1d', mode='file', state_file=None):
         def on_iteration(k, sol):
             assert k == len(result["iterations"]), f"iteration {k} out of order"
             sol = copy.deepcopy(plain(sol))
-            result["extras"].append({"betan": sol.pop("betan"), "T_e_pres": sol.pop("T_e_pres")})
+            result["extras"].append({"betan": sol.pop("betan")})
             result["iterations"].append(sol)
 
         inputs['epednn_model'] = load_epednn_model(inputs['epednn_params']['epednn_model'])

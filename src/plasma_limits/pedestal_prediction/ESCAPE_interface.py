@@ -509,7 +509,7 @@ _RECORD_ARRAYS = {"x": "x", "ne_x": "ne", "nFC": "nFC", "nCX": "nCX",
                   "psi_N_Te": "psi_Te_eval", "Te": "T_e"}
 _RECORD_VALUES = {"Te_ped_eV": "Te_ped_eV", "ne_ped": "ne_ped_val", "psi_ped": "psi_ped",
                   "pedestal_height": "pedestal_height", "pedestal_width": "pedestal_width",
-                  "model": "model", "implementation": "implementation"}
+                  "model": "model", "implementation": "implementation", "ped_width_method": "ped_width_method"}
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -534,8 +534,13 @@ class IterationRecord:
     loop_tol: relative change of the pedestal height plus that of the width,
         from the previous iteration. None in iteration 0.
     params: the sc_params of the solve.
+    ne_bcs: the n_e boundary values that ESCAPE fixes before iteration 0, the
+        same in each record: ne_x0 [m^-3], dne_dx_bc and dne_dx_neginf
+        [m^-4], their psi_N locations, and the source of each value ('user'
+        or 'input profiles').
     diagnostics: the solver diagnostics, with only values that load with numpy alone.
     model, implementation: the Saarelma-Connor model and implementation used.
+    ped_width_method: the method that found the pedestal top in iteration 0.
     """
 
     iteration: int
@@ -561,9 +566,11 @@ class IterationRecord:
 
     loop_tol: float | None
     params: dict
+    ne_bcs: dict
     diagnostics: dict
     model: str
     implementation: str
+    ped_width_method: str
 
     @classmethod
     def _from_sol(cls, iteration, sol):
@@ -579,6 +586,7 @@ class IterationRecord:
             betan=float(np.asarray(sol["betan"]).item()),
             loop_tol=sol.get("loop_tol"),
             params=copy.deepcopy(sol["SOLVE_KW"]),
+            ne_bcs=copy.deepcopy(sol["ne_bcs_fixed"]),
             diagnostics=_plain(sol["diagnostics"]),
         )
 
