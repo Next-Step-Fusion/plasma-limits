@@ -23,7 +23,8 @@ import numpy as np
 
 from plasma_limits._common import _check_uniform_grid, _field_values, _rebuild
 
-__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECModel", "load_gpec", "GPECResult", "GPECRunError", "BetaLimit", "beta_limit"]
+__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECModel", "load_gpec", "run_gpec", "GPECResult", "GPECRunError",
+           "BetaLimit", "beta_limit"]
 
 
 def _gpec_root():
@@ -390,6 +391,45 @@ class GPECRunError(RuntimeError):
 
     def __reduce__(self):
         return type(self), (self.args[0], self.warnings)
+
+
+_FLOAT_DIAGNOSTICS = ("delta_W", "delta_W_imag", "beta_N", "q0", "imag_energy_fraction", "plasma_asymmetry",
+                      "vacuum_asymmetry", "psi_N_start", "psi_N_end")
+_INT_DIAGNOSTICS = ("internal_crossings", "radial_nodes", "poloidal_modes")
+
+
+def run_gpec(state, model, config=GPECConfig()):
+    """Run GPEC for one equilibrium, in memory, and return a GPECResult.
+
+    state: StabilityPlasmaState.
+    model: GPECModel from load_gpec. Load it once and give it to each run.
+    config: GPECConfig.
+
+    Raises TypeError on arguments of a wrong type, before GPEC starts.
+    Raises GPECRunError, with the GPEC warnings given so far, if GPEC fails.
+    """
+    if not isinstance(state, StabilityPlasmaState):
+        raise TypeError(f"state must be a StabilityPlasmaState, got {type(state).__name__}")
+    if not isinstance(model, GPECModel):
+        raise TypeError(f"model must be a GPECModel (see load_gpec), got {type(model).__name__}")
+    if not isinstance(config, GPECConfig):
+        raise TypeError(f"config must be a GPECConfig, got {type(config).__name__}")
+    bridge = model.bridge
+    standoff_fraction = None if config.wall == "none" else config.standoff_fraction
+    diagnostics, error, warnings = bridge.evaluate(
+        bridge.namedtuple(**_gpec_inputs(state)), bridge.namedtuple(**config._equilibrium_keywords()),
+        bridge.namedtuple(**config._force_balance_keywords()), bridge.namedtuple(**config._integrator_keywords()),
+        config.algorithm, standoff_fraction)
+    warnings = tuple(str(w) for w in warnings)
+    if error is not None:
+        raise GPECRunError(str(error), warnings)
+    values = {name: float(getattr(diagnostics, name)) for name in _FLOAT_DIAGNOSTICS}
+    values.update({name: int(getattr(diagnostics, name)) for name in _INT_DIAGNOSTICS})
+    stability = _classify(**{name: values[name] for name in (
+        "delta_W", "delta_W_imag", "beta_N", "imag_energy_fraction", "plasma_asymmetry", "vacuum_asymmetry",
+        "internal_crossings")})
+    return GPECResult(stability=stability, **values, warnings=warnings, provenance=dict(model.provenance),
+                      config=config)
 
 
 @dataclass(frozen=True, kw_only=True)

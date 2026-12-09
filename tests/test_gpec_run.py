@@ -1,0 +1,109 @@
+"""run_gpec with a stub bridge (fast) and with GPEC on the DIII-D history (slow)."""
+import dataclasses
+import pickle
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from plasma_limits.mhd_stability.GPEC_interface import (GPECConfig, GPECModel, GPECResult, GPECRunError,
+                                                         StabilityPlasmaState, _gpec_inputs, run_gpec)
+
+HISTORY = Path(__file__).parent / "data" / "gpec" / "simulation_history.h5"
+PROVENANCE = {"gpec_revision": "v0-test", "julia_version": "1.11.9", "julia_threads": 1}
+DIAGNOSTICS = dict(delta_W=0.5, delta_W_imag=1e-12, beta_N=2.2, q0=1.03, internal_crossings=0,
+                   imag_energy_fraction=1e-14, plasma_asymmetry=1e-12, vacuum_asymmetry=0.0, psi_N_start=1e-4,
+                   psi_N_end=0.98, radial_nodes=221, poloidal_modes=35)
+
+
+class StubBridge:
+    """The Python side of GPECBridge: records the call and returns a fixed answer."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.calls = []
+
+    def namedtuple(self, **kw):
+        return kw
+
+    def evaluate(self, *args):
+        self.calls.append(args)
+        return self.answer
+
+
+def stub_model(answer):
+    return GPECModel(gpec=None, bridge=StubBridge(answer), provenance=dict(PROVENANCE))
+
+
+@pytest.fixture
+def state():
+    R = np.linspace(1.0, 3.0, 5)
+    Z = np.linspace(-1.0, 1.0, 4)
+    RR, ZZ = np.meshgrid(R, Z)
+    return StabilityPlasmaState(R=R, Z=Z, psi=(RR - 2.0) ** 2 + ZZ ** 2, psi_axis=0.0, psi_boundary=1.0, Ip=1e6,
+                                F=np.full(6, 5.0), q=np.linspace(1.0, 4.0, 6), pressure=np.linspace(1e5, 0.0, 6))
+
+
+@pytest.mark.parametrize("argument, match", [("state", "StabilityPlasmaState"), ("model", "see load_gpec"),
+                                             ("config", "GPECConfig")])
+def test_wrong_type_raises_before_gpec(state, argument, match):
+    model = stub_model((SimpleNamespace(**DIAGNOSTICS), None, []))
+    arguments = {"state": state, "model": model, "config": GPECConfig(), argument: object()}
+    with pytest.raises(TypeError, match=match):
+        run_gpec(**arguments)
+    assert model.bridge.calls == []
+
+
+@pytest.mark.parametrize("config, standoff", [(GPECConfig(), None),
+                                              (GPECConfig(wall="ideal_conformal", standoff_fraction=0.3), 0.3),
+                                              (GPECConfig(algorithm="Riccati"), None)])
+def test_arguments_given_to_the_bridge(state, config, standoff):
+    model = stub_model((SimpleNamespace(**DIAGNOSTICS), None, []))
+    run_gpec(state, model, config)
+    (inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction), = model.bridge.calls
+    assert inputs.keys() == _gpec_inputs(state).keys()
+    np.testing.assert_array_equal(inputs["psi"], state.psi.T)
+    assert equilibrium_kw == config._equilibrium_keywords()
+    assert force_balance_kw == config._force_balance_keywords()
+    assert integrator_kw == config._integrator_keywords()
+    assert (algorithm, standoff_fraction) == (config.algorithm, standoff)
+
+
+def test_result(state):
+    config = GPECConfig(n=2)
+    model = stub_model((SimpleNamespace(**{**DIAGNOSTICS, "radial_nodes": np.int64(221)}), None, ["w1", "w2"]))
+    result = run_gpec(state, model, config)
+    assert isinstance(result, GPECResult)
+    assert result.stability == "stable"
+    for name, value in DIAGNOSTICS.items():
+        assert getattr(result, name) == value
+        assert type(getattr(result, name)) is type(value), name
+    assert result.warnings == ("w1", "w2")
+    assert result.provenance == PROVENANCE and result.provenance is not model.provenance
+    assert result.config is config
+
+
+def test_unstable_verdict(state):
+    model = stub_model((SimpleNamespace(**{**DIAGNOSTICS, "delta_W": -1.6}), None, []))
+    assert run_gpec(state, model).stability == "unstable"
+
+
+def test_julia_error_raises_run_error_with_warnings(state):
+    model = stub_model((None, "DimensionMismatch: vectors must have same lengths", ["w1"]))
+    with pytest.raises(GPECRunError, match="DimensionMismatch") as info:
+        run_gpec(state, model)
+    assert info.value.warnings == ("w1",)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("step, stability, delta_W", [(0, "stable", 0.5962116), (1, "unstable", -1.6235375)])
+def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W):
+    config = GPECConfig()
+    result = run_gpec(gpec_readers.history_state(HISTORY, step), gpec_model, config)
+    assert result.stability == stability
+    assert result.delta_W == pytest.approx(delta_W, rel=1e-6)  # TASK.md Step 1.14
+    assert result.internal_crossings == 0
+    assert result.provenance == gpec_model.provenance
+    assert dataclasses.asdict(result.config) == dataclasses.asdict(config)
+    assert pickle.loads(pickle.dumps(result)).to_dict() == result.to_dict()  # no Julia object is left
