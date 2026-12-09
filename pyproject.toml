@@ -43,7 +43,7 @@ default-groups = ["dev", "escape"]
 addopts = "--import-mode=importlib --strict-markers -m 'not slow and not integration'"
 testpaths = ["tests"]
 markers = [
-    "slow: end-to-end runs with real EPED1 (starts Julia)",
+    "slow: end-to-end runs with real EPED1 or GPEC (starts Julia)",
     "integration: ARC runs of ESCAPE (1D scipy and 3D Firedrake, real EPED1) against tests/data/arc_*_baseline.npy",
 ]
 

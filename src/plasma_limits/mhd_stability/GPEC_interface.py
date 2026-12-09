@@ -13,6 +13,8 @@ from a clone, because GPEC is found relative to this file.
 """
 import math
 import dataclasses
+import subprocess
+import sys
 from dataclasses import dataclass
 from numbers import Integral, Real
 from pathlib import Path
@@ -21,7 +23,7 @@ import numpy as np
 
 from plasma_limits._common import _check_uniform_grid, _field_values, _rebuild
 
-__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECResult", "GPECRunError", "BetaLimit", "beta_limit"]
+__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECModel", "load_gpec", "GPECResult", "GPECRunError", "BetaLimit", "beta_limit"]
 
 
 def _gpec_root():
@@ -226,6 +228,57 @@ class GPECConfig:
     def _integrator_keywords(self):
         """Keywords of GPEC's Forward(; ...) or Riccati(; ...), as algorithm selects."""
         return dict(_INTEGRATOR_FIXED[self.algorithm])
+
+
+_GPEC_PACKAGE = "GeneralizedPerturbedEquilibrium"
+_GPEC_UUID = "462872dd-e066-4d2e-b993-6468b5239634"
+
+
+@dataclass(frozen=True, eq=False, kw_only=True)
+class GPECModel:
+    """The loaded GPEC Julia module and the provenance of its runs. Make it with load_gpec.
+
+    provenance: gpec_revision (git describe of GPEC_ROOT, None if git fails),
+        julia_version, julia_threads.
+    """
+
+    gpec: object
+    provenance: dict
+
+
+def load_gpec():
+    """Load GPEC into the Julia session of this process and return it as a GPECModel.
+
+    Load GPEC once, before a scan or a time loop, and give the same GPECModel
+    to each run. The first call in a venv adds GPEC to the juliapkg project
+    and resolves it again; this can take about 10 minutes. That call must come
+    before Julia starts in the process (for example before load_eped_model).
+    Julia is not safe across fork, so parallel runs must start their
+    processes with 'spawn'.
+    """
+    if GPEC_ROOT is None:
+        raise RuntimeError("GPEC is not checked out. Run: git submodule update --init dependencies/GPEC")
+    import juliapkg
+    juliapkg.add(_GPEC_PACKAGE, _GPEC_UUID, path=str(GPEC_ROOT), dev=True)
+    if "juliacall" in sys.modules and not juliapkg.resolve(dry_run=True):
+        raise RuntimeError("GPEC is not yet in the Julia project, and Julia already runs in this process. "
+                           "Call load_gpec() once in a new process before Julia starts.")
+    juliapkg.resolve()
+    from juliacall import Main as jl
+    jl.seval(f"using {_GPEC_PACKAGE}")
+    provenance = {"gpec_revision": _gpec_revision(),
+                  "julia_version": str(jl.seval("string(VERSION)")),
+                  "julia_threads": int(jl.seval("Threads.nthreads()"))}
+    return GPECModel(gpec=getattr(jl, _GPEC_PACKAGE), provenance=provenance)
+
+
+def _gpec_revision():
+    try:
+        out = subprocess.run(["git", "-C", str(GPEC_ROOT), "describe", "--always", "--tags", "--dirty"],
+                             capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip()
 
 
 _STABILITIES = ("stable", "unstable", "inconclusive")
