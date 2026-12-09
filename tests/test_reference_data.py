@@ -1,4 +1,5 @@
-"""Smoke tests for the reference-data fixtures in conftest.py."""
+"""Smoke tests for the reference-data fixtures in conftest.py and the files in tests/data/."""
+import hashlib
 import json
 import subprocess
 import sys
@@ -9,6 +10,14 @@ import numpy as np
 
 PLAIN_SCALARS = (np.generic, bool, int, float, complex, str, type(None))
 ARC_REFERENCE = Path(__file__).parent / "data" / "arc_reference.npy"
+GPEC_DATA = Path(__file__).parent / "data" / "gpec"
+# The values of tests/data/gpec/README.md.
+GPEC_SHA256 = {
+    "simulation_history.h5": "8e3bfe2dc60401dd06205d6d450051c0fcb2e9e7a37b0f449a04d745ad9b1729",
+    "case_08.geqdsk": "68ceafa5a94100fefc489845dacd95ed9edc22bdaa719c64657050898d5cc68b",
+    "case_09.geqdsk": "a00671036346c9ee96c32bd355b5fcdd29371bfab01f0cff28c9063bb8729d12",
+    "case_14.geqdsk": "9459d7974032c928a81d62629174471a9dc6df0df5a9301a2312ac44b62e538a",
+}
 
 
 def _leaves(obj, path="d"):
@@ -50,3 +59,8 @@ def test_arc_reference_loads_with_numpy_only():
     result = json.loads(out.stdout)
     assert result["loaded"] == []
     assert result["has_state"]
+
+
+def test_gpec_data_is_unchanged():
+    for name, sha256 in GPEC_SHA256.items():
+        assert hashlib.sha256((GPEC_DATA / name).read_bytes()).hexdigest() == sha256, name
