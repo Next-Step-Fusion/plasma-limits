@@ -11,14 +11,16 @@ GPEC comes from the git submodule ``dependencies/GPEC``. ``GPEC_ROOT`` is that
 checkout, or None if it is not there. plasma-limits must be an editable install
 from a clone, because GPEC is found relative to this file.
 """
+import math
 from dataclasses import dataclass
+from numbers import Integral, Real
 from pathlib import Path
 
 import numpy as np
 
 from plasma_limits._common import _check_uniform_grid, _field_values, _rebuild
 
-__all__ = ["StabilityPlasmaState"]
+__all__ = ["StabilityPlasmaState", "GPECConfig"]
 
 
 def _gpec_root():
@@ -112,3 +114,91 @@ class StabilityPlasmaState:
         span = abs(self.psi_boundary - self.psi_axis)
         if span < _MIN_PSI_SPAN:
             raise ValueError(f"|psi_boundary - psi_axis| must be at least {_MIN_PSI_SPAN} Wb/rad, got {span!r}")
+
+
+_WALLS = ("none", "ideal_conformal")
+_ALGORITHMS = ("Forward", "Riccati")
+_PSIHIGH = 0.995  # Outer end of the GPEC radial domain [psi_N].
+
+
+@dataclass(frozen=True, kw_only=True)
+class GPECConfig:
+    """GPEC settings of one ideal MHD stability run. All fields are keyword-only.
+
+    Physics:
+        n: toroidal mode number.
+        wall: 'none' (no wall) or 'ideal_conformal' (an ideal wall at a
+            constant distance from the plasma boundary).
+        standoff_fraction: distance of the conformal wall, as a fraction of
+            the plasma minor radius. Only used with wall='ideal_conformal'.
+        qlow: the integration starts at the surface where q = min(q0, qlow).
+    Numerics (GPEC's names):
+        psilow: inner end of the radial domain [psi_N]. It must be less than
+            0.995, the fixed outer end.
+        psi_accuracy: accuracy target of the radial grid.
+        mtheta: number of poloidal grid points.
+        delta_mlow, delta_mhigh: extra poloidal harmonics below and above the
+            resonant ones.
+        singfac_min: distance |m - nq| at which the integration crosses a
+            rational surface.
+        algorithm: 'Forward' or 'Riccati' integration.
+
+    The defaults are the baseline settings of the DIII-D scans. Their
+    numerical checks change these fields (core and riccati include fine):
+        fine = dataclasses.replace(config, psi_accuracy=2.5e-4, mtheta=1028,
+                                   delta_mlow=12, delta_mhigh=12)
+        core = dataclasses.replace(fine, psilow=1e-5)
+        riccati = dataclasses.replace(fine, algorithm='Riccati', singfac_min=1e-4)
+
+    The constructor raises TypeError on a wrong type and ValueError on a
+    value that GPEC can't use.
+    """
+
+    n: int = 1
+    wall: str = "none"
+    standoff_fraction: float = 0.5
+    qlow: float = 1.02
+
+    psilow: float = 1e-4
+    psi_accuracy: float = 1e-3
+    mtheta: int = 514
+    delta_mlow: int = 8
+    delta_mhigh: int = 8
+    singfac_min: float = 1e-6
+    algorithm: str = "Forward"
+
+    def __post_init__(self):
+        for name in ("n", "mtheta", "delta_mlow", "delta_mhigh"):
+            value = getattr(self, name)
+            if not isinstance(value, Integral) or isinstance(value, bool):
+                raise TypeError(f"{name} must be an int, got {type(value).__name__}")
+        for name in ("standoff_fraction", "qlow", "psilow", "psi_accuracy", "singfac_min"):
+            value = getattr(self, name)
+            if not isinstance(value, Real) or isinstance(value, bool):
+                raise TypeError(f"{name} must be a float, got {type(value).__name__}")
+            if not math.isfinite(value):
+                raise ValueError(f"{name} must be finite, got {value!r}")
+        self._validate()
+
+    def _validate(self):
+        if self.n < 1:
+            raise ValueError(f"n must be at least 1, got {self.n}")
+        if self.wall not in _WALLS:
+            raise ValueError(f"wall must be one of {_WALLS}, got {self.wall!r}")
+        if self.standoff_fraction <= 0.0:
+            raise ValueError(f"standoff_fraction must be positive, got {self.standoff_fraction!r}")
+        if self.qlow < 0.0:
+            raise ValueError(f"qlow must not be negative, got {self.qlow!r}")
+        if not 0.0 < self.psilow < _PSIHIGH:
+            raise ValueError(f"psilow must be in (0, {_PSIHIGH}), got {self.psilow!r}")
+        if self.psi_accuracy <= 0.0:
+            raise ValueError(f"psi_accuracy must be positive, got {self.psi_accuracy!r}")
+        if self.mtheta < 4:
+            raise ValueError(f"mtheta must be at least 4, got {self.mtheta}")
+        for name in ("delta_mlow", "delta_mhigh"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} must not be negative, got {getattr(self, name)}")
+        if self.singfac_min <= 0.0:
+            raise ValueError(f"singfac_min must be positive, got {self.singfac_min!r}")
+        if self.algorithm not in _ALGORITHMS:
+            raise ValueError(f"algorithm must be one of {_ALGORITHMS}, got {self.algorithm!r}")
