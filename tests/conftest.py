@@ -10,6 +10,7 @@ import importlib.util
 import math
 from pathlib import Path
 
+import h5py  # noqa: F401  # h5py can't load its HDF5 library after Julia has loaded its own libcurl
 import numpy as np
 import pytest
 
@@ -101,6 +102,13 @@ def arc_integration():
 def gpec_readers():
     """examples/GPEC_DIIID_history_example.py, for history_state and geqdsk_state."""
     return _load_module("GPEC_DIIID_history_example", EXAMPLES_DIR)
+
+
+@pytest.fixture(scope="session")
+def gpec_model():
+    """GPEC loaded once for the slow tests (starts Julia)."""
+    from plasma_limits.mhd_stability.GPEC_interface import load_gpec
+    return load_gpec()
 
 
 @pytest.fixture(scope="session")

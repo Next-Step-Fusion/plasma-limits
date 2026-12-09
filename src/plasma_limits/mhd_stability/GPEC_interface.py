@@ -119,6 +119,18 @@ class StabilityPlasmaState:
             raise ValueError(f"|psi_boundary - psi_axis| must be at least {_MIN_PSI_SPAN} Wb/rad, got {span!r}")
 
 
+def _gpec_inputs(state):
+    """The arrays and values of the IMAS dd of GPEC_bridge.jl (make_dd), keyed by dd field name.
+
+    GPEC's IMAS reader shifts and flips psi and takes |F| itself, so no sign is changed here.
+    """
+    return {"R": state.R, "Z": state.Z,
+            "psi": state.psi.T,  # profiles_2d.psi is (R, Z)
+            "psi_axis": state.psi_axis, "psi_boundary": state.psi_boundary, "ip": state.Ip,
+            "psi_1d": np.linspace(state.psi_axis, state.psi_boundary, len(state.F)),  # exact end points
+            "f": state.F, "pressure": state.pressure, "q": state.q}
+
+
 _WALLS = ("none", "ideal_conformal")
 _ALGORITHMS = ("Forward", "Riccati")
 _PSIHIGH = 0.995  # Outer end of the GPEC radial domain [psi_N].
@@ -232,17 +244,20 @@ class GPECConfig:
 
 _GPEC_PACKAGE = "GeneralizedPerturbedEquilibrium"
 _GPEC_UUID = "462872dd-e066-4d2e-b993-6468b5239634"
+_BRIDGE_FILE = Path(__file__).with_name("GPEC_bridge.jl")
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
 class GPECModel:
     """The loaded GPEC Julia module and the provenance of its runs. Make it with load_gpec.
 
+    bridge: the Julia module GPECBridge of GPEC_bridge.jl, which runs GPEC.
     provenance: gpec_revision (git describe of GPEC_ROOT, None if git fails),
         julia_version, julia_threads.
     """
 
     gpec: object
+    bridge: object
     provenance: dict
 
 
@@ -266,10 +281,11 @@ def load_gpec():
     juliapkg.resolve()
     from juliacall import Main as jl
     jl.seval(f"using {_GPEC_PACKAGE}")
+    bridge = jl.seval(f'include(raw"{_BRIDGE_FILE}")')
     provenance = {"gpec_revision": _gpec_revision(),
                   "julia_version": str(jl.seval("string(VERSION)")),
                   "julia_threads": int(jl.seval("Threads.nthreads()"))}
-    return GPECModel(gpec=getattr(jl, _GPEC_PACKAGE), provenance=provenance)
+    return GPECModel(gpec=getattr(jl, _GPEC_PACKAGE), bridge=bridge, provenance=provenance)
 
 
 def _gpec_revision():
