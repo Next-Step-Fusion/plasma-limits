@@ -1,6 +1,7 @@
 """run_gpec with a stub bridge (fast) and with GPEC on the DIII-D history (slow)."""
 import dataclasses
 import pickle
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -107,3 +108,23 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W):
     assert result.provenance == gpec_model.provenance
     assert dataclasses.asdict(result.config) == dataclasses.asdict(config)
     assert pickle.loads(pickle.dumps(result)).to_dict() == result.to_dict()  # no Julia object is left
+
+
+@pytest.mark.slow
+def test_first_run_after_load_is_compiled(gpec_model, gpec_readers):
+    state = gpec_readers.history_state(HISTORY, 1)
+    times = []
+    for _ in range(2):
+        start = time.perf_counter()
+        run_gpec(state, gpec_model)
+        times.append(time.perf_counter() - start)
+    assert times[0] < 2 * times[1], times
+
+
+@pytest.mark.slow
+def test_earlier_runs_do_not_change_a_result(gpec_model, gpec_readers):
+    state = gpec_readers.history_state(HISTORY, 1)
+    before = run_gpec(state, gpec_model).to_dict()
+    run_gpec(gpec_readers.geqdsk_state(HISTORY.with_name("case_14.geqdsk")), gpec_model)
+    run_gpec(state, gpec_model, GPECConfig(wall="ideal_conformal"))
+    assert run_gpec(state, gpec_model).to_dict() == before

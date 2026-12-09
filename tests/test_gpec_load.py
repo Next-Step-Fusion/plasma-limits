@@ -1,12 +1,16 @@
 """load_gpec: the errors before Julia starts (fast) and a real load (slow)."""
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from plasma_limits.mhd_stability import GPEC_interface
-from plasma_limits.mhd_stability.GPEC_interface import GPECModel, load_gpec
+from plasma_limits.mhd_stability.GPEC_interface import GPECModel, _warm_up_state, load_gpec
+
+CASE_08 = Path(__file__).parent / "data" / "gpec" / "case_08.geqdsk"
 
 
 def test_no_submodule_raises_before_juliapkg_import(monkeypatch):
@@ -31,6 +35,15 @@ def test_first_load_after_julia_start_raises(monkeypatch, tmp_path):
         load_gpec()
     assert added == [(("GeneralizedPerturbedEquilibrium", "462872dd-e066-4d2e-b993-6468b5239634"),
                       {"path": str(tmp_path), "dev": True})]
+
+
+def test_warm_up_state_is_case_08(gpec_readers):
+    state, expected = _warm_up_state(), gpec_readers.geqdsk_state(CASE_08)
+    for name in ("R", "Z", "psi", "F", "q", "pressure"):
+        np.testing.assert_array_equal(getattr(state, name), getattr(expected, name), err_msg=name)
+    for name in ("psi_axis", "psi_boundary", "Ip"):
+        assert getattr(state, name) == getattr(expected, name)
+        assert type(getattr(state, name)) is float
 
 
 @pytest.mark.slow

@@ -246,6 +246,7 @@ class GPECConfig:
 _GPEC_PACKAGE = "GeneralizedPerturbedEquilibrium"
 _GPEC_UUID = "462872dd-e066-4d2e-b993-6468b5239634"
 _BRIDGE_FILE = Path(__file__).with_name("GPEC_bridge.jl")
+_WARM_UP_FILE = Path(__file__).with_name("warm_up_state.npz")  # case_08 of tests/data/gpec
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -269,6 +270,9 @@ def load_gpec():
     to each run. The first call in a venv adds GPEC to the juliapkg project
     and resolves it again; this can take about 10 minutes. That call must come
     before Julia starts in the process (for example before load_eped_model).
+    The load runs GPEC once on a packaged equilibrium (DIII-D, from NSFsim) with
+    GPECConfig(), so that Julia compiles the run here and not in the first run.
+    A config with a wall or with Riccati compiles more on its first run.
     Julia is not safe across fork, so parallel runs must start their
     processes with 'spawn'.
     """
@@ -286,7 +290,14 @@ def load_gpec():
     provenance = {"gpec_revision": _gpec_revision(),
                   "julia_version": str(jl.seval("string(VERSION)")),
                   "julia_threads": int(jl.seval("Threads.nthreads()"))}
-    return GPECModel(gpec=getattr(jl, _GPEC_PACKAGE), bridge=bridge, provenance=provenance)
+    model = GPECModel(gpec=getattr(jl, _GPEC_PACKAGE), bridge=bridge, provenance=provenance)
+    run_gpec(_warm_up_state(), model)
+    return model
+
+
+def _warm_up_state():
+    with np.load(_WARM_UP_FILE) as data:
+        return StabilityPlasmaState(**{name: data[name] for name in data.files})
 
 
 def _gpec_revision():
