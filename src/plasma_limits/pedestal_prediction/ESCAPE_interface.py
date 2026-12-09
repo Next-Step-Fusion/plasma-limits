@@ -33,6 +33,8 @@ from pathlib import Path
 
 import numpy as np
 
+from plasma_limits._common import _check_uniform_grid, _field_values, _read_only_copy, _rebuild
+
 __all__ = ["PedestalPlasmaState", "FreeParams", "SCConfig", "EPEDConfig", "EPEDModel", "load_eped_model",
            "IterationRecord", "ESCAPEResult", "ESCAPERunError", "run_escape"]
 
@@ -55,19 +57,9 @@ _ARRAY_FIELDS = ("R", "Z", "psi", "F", "q", "pressure", "boundary",
 # ESCAPE refuses an ne profile with fewer than 3 points on each run (bc_ig_helpers._input_ne_profile).
 _PROFILES = (("psi_N_Te", "Te", 2), ("psi_N_ne", "ne", 3))
 _SPECIES = ("D", "D-T")
-_GRID_ATOL = 1e-6  # Fraction of the grid span. It is larger than float32 rounding.
 _PSI_N_END_TOL = 1e-12
-
-
-def _check_uniform_grid(name, x):
-    """ESCAPE rebuilds R and Z with linspace from their end points, so other grids are misread."""
-    if x.ndim != 1 or len(x) < 2:
-        raise ValueError(f"{name} must be a 1D array with at least 2 points, got shape {x.shape}")
-    step = np.diff(x)
-    if not np.all(step > 0):
-        raise ValueError(f"{name} must increase strictly")
-    if not np.allclose(x, np.linspace(x[0], x[-1], len(x)), rtol=0.0, atol=_GRID_ATOL * (x[-1] - x[0])):
-        raise ValueError(f"{name} must be uniform: ESCAPE rebuilds it with linspace from its end points")
+# ESCAPE rebuilds R and Z with linspace from their end points, so other grids are misread.
+_GRID_REASON = "ESCAPE rebuilds it with linspace from its end points"
 
 
 def _check_profile(grid_name, grid, name, values, min_points):
@@ -111,21 +103,6 @@ def _dx_dpsi_N(state, psi_N):
 
     x = r_psi - float(r_psi[-1])
     return float(np.interp(psi_N, psi_N_pres, np.gradient(x, psi_N_pres, edge_order=2)))
-
-
-def _rebuild(cls, kwargs):
-    """cls(**kwargs), with the arrays in kwargs made read-only.
-
-    pickle and copy.deepcopy use it, so a copy goes through the constructor and its checks.
-    """
-    for value in kwargs.values():
-        if isinstance(value, np.ndarray):
-            value.flags.writeable = False
-    return cls(**kwargs)
-
-
-def _field_values(obj):
-    return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
 
 
 class _ReadOnlyDict(Mapping):
@@ -255,8 +232,8 @@ class PedestalPlasmaState:
 
         Units and physical values are not checked.
         """
-        _check_uniform_grid("R", self.R)
-        _check_uniform_grid("Z", self.Z)
+        _check_uniform_grid("R", self.R, _GRID_REASON)
+        _check_uniform_grid("Z", self.Z, _GRID_REASON)
         if len(self.R) != len(self.Z):
             raise ValueError(
                 f"len(R) = {len(self.R)} != len(Z) = {len(self.Z)}: ESCAPE needs nr == nz, "
@@ -606,12 +583,6 @@ def _plain(obj):
     if isinstance(obj, np.ndarray):
         return obj.copy()
     return obj
-
-
-def _read_only_copy(value):
-    arr = np.array(value)
-    arr.flags.writeable = False
-    return arr
 
 
 # IterationRecord field -> key of the dict that ESCAPE_solve gives to on_iteration
