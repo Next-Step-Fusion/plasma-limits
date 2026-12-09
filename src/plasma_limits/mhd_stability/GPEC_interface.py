@@ -21,7 +21,7 @@ import numpy as np
 
 from plasma_limits._common import _check_uniform_grid, _field_values, _rebuild
 
-__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECResult", "GPECRunError"]
+__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECResult", "GPECRunError", "BetaLimit", "beta_limit"]
 
 
 def _gpec_root():
@@ -321,3 +321,64 @@ class GPECRunError(RuntimeError):
 
     def __reduce__(self):
         return type(self), (self.args[0], self.warnings)
+
+
+@dataclass(frozen=True, kw_only=True)
+class BetaLimit:
+    """The beta limit of a scan, from beta_limit.
+
+    status: 'bracketed', 'insufficient_points', 'invalid_beta_order',
+        'blocked_by_failed_screening', 'lowest_point_already_unstable' or
+        'no_unstable_point_in_scan'.
+    beta_N: the linear zero of delta_W between the two bracket points. The
+        bracket is the resolution of the scan; the interpolation adds no
+        equilibrium. None unless status is 'bracketed'.
+    bracket: (beta_N of the last point with delta_W > 0, beta_N of the first
+        point with delta_W <= 0). None unless status is 'bracketed'.
+    points: indices of the points that set the status (the two bracket
+        points, or the one point that stopped the scan).
+    """
+
+    status: str
+    beta_N: float | None = None
+    bracket: tuple | None = None
+    points: tuple = ()
+
+
+def beta_limit(beta_N, delta_W, stability=None):
+    """The first stable-to-unstable bracket of a scan and the zero of delta_W in it.
+
+    beta_N, delta_W: one value per point, in scan order. The points are not
+        sorted: beta_N must increase strictly in the given order.
+    stability: None, or the stability of each point (GPECResult.stability).
+        An 'inconclusive' point at or before the bracket stops the scan.
+
+    A point is unstable if delta_W <= 0. Points after the first bracket have
+    no effect. Returns a BetaLimit. Raises ValueError on arguments of a wrong
+    shape or an unknown stability value.
+    """
+    beta_N = np.asarray(beta_N, dtype=np.float64)
+    delta_W = np.asarray(delta_W, dtype=np.float64)
+    if beta_N.ndim != 1 or beta_N.shape != delta_W.shape:
+        raise ValueError(f"beta_N and delta_W must be 1D arrays of one length, got {beta_N.shape} and {delta_W.shape}")
+    if stability is not None:
+        stability = tuple(stability)
+        if len(stability) != len(beta_N):
+            raise ValueError(f"stability must have one value per point ({len(beta_N)}), got {len(stability)}")
+        unknown = set(stability) - set(_STABILITIES)
+        if unknown:
+            raise ValueError(f"stability values must be in {_STABILITIES}, got {sorted(unknown)}")
+    if len(beta_N) < 2:
+        return BetaLimit(status="insufficient_points")
+    for i in range(len(beta_N)):
+        if stability is not None and stability[i] == "inconclusive":
+            return BetaLimit(status="blocked_by_failed_screening", points=(i,))
+        if not (math.isfinite(beta_N[i]) and math.isfinite(delta_W[i])) or (i and beta_N[i] <= beta_N[i - 1]):
+            return BetaLimit(status="invalid_beta_order", points=(i,))
+        if delta_W[i] <= 0.0:
+            if i == 0:
+                return BetaLimit(status="lowest_point_already_unstable", points=(0,))
+            b0, b1, w0, w1 = beta_N[i - 1], beta_N[i], delta_W[i - 1], delta_W[i]
+            return BetaLimit(status="bracketed", beta_N=float(b0 - w0 * (b1 - b0) / (w1 - w0)),
+                             bracket=(float(b0), float(b1)), points=(i - 1, i))
+    return BetaLimit(status="no_unstable_point_in_scan")
