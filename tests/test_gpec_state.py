@@ -81,3 +81,58 @@ def test_copies_are_equal_and_read_only(inputs, copier):
     for name in ARRAYS:
         assert not getattr(copied, name).flags.writeable, name
         assert not np.shares_memory(getattr(copied, name), getattr(state, name)), name
+
+
+def test_unpickling_runs_the_checks(inputs, monkeypatch):
+    data = pickle.dumps(StabilityPlasmaState(**inputs))
+
+    def refuse(self):
+        raise ValueError("checked")
+
+    monkeypatch.setattr(StabilityPlasmaState, "_validate", refuse)
+    with pytest.raises(ValueError, match="checked"):
+        pickle.loads(data)
+
+
+def _set(**changes):
+    return lambda inputs: changes
+
+
+INVALID = {
+    "psi_nan": (lambda d: {"psi": np.where(d["psi"] > 1.5, np.nan, d["psi"])}, "psi must be finite"),
+    "q_inf": (_set(q=[1.0, 2.0, np.inf, 3.0, 4.0, 5.0]), "q must be finite"),
+    "Ip_nan": (_set(Ip=np.nan), "Ip must be finite"),
+    "R_2d": (lambda d: {"R": d["R"].reshape(1, -1)}, "R must be a 1D array"),
+    "R_decreasing": (lambda d: {"R": d["R"][::-1]}, "R must increase strictly"),
+    "R_not_uniform": (_set(R=[1.0, 1.4, 2.0, 2.5, 3.0]), "R must be uniform$"),
+    "Z_not_uniform": (_set(Z=[-1.0, -0.5, 0.2, 1.0]), "Z must be uniform$"),
+    "Z_three_points": (lambda d: {"Z": d["Z"][:3], "psi": d["psi"][:3]}, "Z must have at least 4 points"),
+    "R_not_positive": (lambda d: {"R": d["R"] - 1.0}, "R must be positive"),
+    "psi_transposed": (lambda d: {"psi": d["psi"].T}, r"psi must have shape \(len\(Z\), len\(R\)\) = \(4, 5\)"),
+    "F_2d": (lambda d: {"F": d["F"].reshape(2, 3)}, "F must be a 1D array"),
+    "F_three_points": (_set(F=np.full(3, 5.0), q=np.ones(3), pressure=np.zeros(3)), "at least 4 points"),
+    "q_length": (_set(q=np.ones(5)), "q must have the shape of F"),
+    "pressure_length": (_set(pressure=np.zeros(5)), "pressure must have the shape of F"),
+    "F_zero": (_set(F=[5.0, 5.0, 0.0, 5.0, 5.0, 5.0]), "F must have one sign and no zero"),
+    "F_sign_change": (_set(F=[-5.0, 5.0, 5.0, 5.0, 5.0, 5.0]), "F must have one sign and no zero"),
+    "Ip_zero": (_set(Ip=0.0), "Ip must not be 0"),
+    "psi_span": (_set(psi_axis=1.0, psi_boundary=1.0 + 1e-12), r"\|psi_boundary - psi_axis\| must be at least"),
+}
+
+
+@pytest.mark.parametrize("change, match", INVALID.values(), ids=INVALID.keys())
+def test_invalid_input_raises(inputs, change, match):
+    with pytest.raises(ValueError, match=match):
+        StabilityPlasmaState(**{**inputs, **change(inputs)})
+
+
+def test_valid_input_passes(inputs):
+    StabilityPlasmaState(**inputs)
+    StabilityPlasmaState(**{**inputs, "F": -inputs["F"], "Ip": -1e6, "psi_axis": 1.0, "psi_boundary": 0.0})
+    StabilityPlasmaState(**{**inputs, "q": -inputs["q"], "pressure": -inputs["pressure"]})
+
+
+def test_float32_grid_passes(inputs):
+    grid = np.linspace(0.8, 2.1, 65).astype(np.float32)
+    state = StabilityPlasmaState(**{**inputs, "R": grid, "Z": grid - 1.45, "psi": np.zeros((65, 65))})
+    np.testing.assert_array_equal(state.R, grid)
