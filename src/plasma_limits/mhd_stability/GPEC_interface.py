@@ -12,6 +12,7 @@ checkout, or None if it is not there. plasma-limits must be an editable install
 from a clone, because GPEC is found relative to this file.
 """
 import math
+import dataclasses
 from dataclasses import dataclass
 from numbers import Integral, Real
 from pathlib import Path
@@ -20,7 +21,7 @@ import numpy as np
 
 from plasma_limits._common import _check_uniform_grid, _field_values, _rebuild
 
-__all__ = ["StabilityPlasmaState", "GPECConfig"]
+__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECResult", "GPECRunError"]
 
 
 def _gpec_root():
@@ -225,3 +226,98 @@ class GPECConfig:
     def _integrator_keywords(self):
         """Keywords of GPEC's Forward(; ...) or Riccati(; ...), as algorithm selects."""
         return dict(_INTEGRATOR_FIXED[self.algorithm])
+
+
+_STABILITIES = ("stable", "unstable", "inconclusive")
+_SYMMETRY_TOL = 1e-3  # Limit of the asymmetry and imaginary-energy checks (from the DIII-D scans; basis not documented).
+_DELTA_W_TOL = 1e-8  # |delta_W| at or below this value is marginal.
+
+
+def _classify(*, delta_W, delta_W_imag, beta_N, imag_energy_fraction, plasma_asymmetry, vacuum_asymmetry,
+              internal_crossings):
+    """The verdict on ideal stability: 'stable', 'unstable' or 'inconclusive'.
+
+    The verdict is inconclusive if a check value is not finite or fails, if
+    GPEC gave no crossing count (internal_crossings < 0), or if delta_W is
+    marginal. A zero crossing of the fixed-boundary criterion, or delta_W < 0,
+    is unstable.
+    """
+    checks = (delta_W, delta_W_imag, beta_N, imag_energy_fraction, plasma_asymmetry, vacuum_asymmetry)
+    if not all(math.isfinite(value) for value in checks):
+        return "inconclusive"
+    if max(imag_energy_fraction, plasma_asymmetry, vacuum_asymmetry) >= _SYMMETRY_TOL:
+        return "inconclusive"
+    if internal_crossings < 0:
+        return "inconclusive"
+    if internal_crossings > 0 or delta_W < -_DELTA_W_TOL:
+        return "unstable"
+    if delta_W <= _DELTA_W_TOL:
+        return "inconclusive"
+    return "stable"
+
+
+@dataclass(frozen=True, eq=False, kw_only=True)
+class GPECResult:
+    """The result of one GPEC run, for the toroidal mode number and wall of its config.
+
+    stability: 'stable', 'unstable' or 'inconclusive' (see the checks below).
+        'stable' means no ideal instability was found for this n, wall and
+        radial domain. It is not a beta limit, and it says nothing about
+        tearing modes.
+    delta_W, delta_W_imag: real and imaginary part of the total energy of the
+        least stable free-boundary mode (GPEC's normalization).
+    beta_N, q0: normalized beta and q on the axis, from GPEC's equilibrium.
+    internal_crossings: zero crossings of the fixed-boundary stability
+        criterion; -1 if GPEC gave no count.
+    Numerical checks (the verdict is inconclusive at 1e-3 or more):
+        imag_energy_fraction: |imaginary part| of the energy over |plasma
+            energy| + |vacuum energy|.
+        plasma_asymmetry, vacuum_asymmetry: relative antisymmetric part of
+            the plasma and vacuum energy matrices.
+    psi_N_start, psi_N_end: the radial domain that GPEC solved.
+    radial_nodes, poloidal_modes: grid sizes.
+    warnings: the warning texts that GPEC gave in the run.
+    provenance: GPEC revision, Julia version and threads.
+    config: the GPECConfig of the run.
+    """
+
+    stability: str
+    delta_W: float
+    delta_W_imag: float
+    beta_N: float
+    q0: float
+    internal_crossings: int
+    imag_energy_fraction: float
+    plasma_asymmetry: float
+    vacuum_asymmetry: float
+    psi_N_start: float
+    psi_N_end: float
+    radial_nodes: int
+    poloidal_modes: int
+    warnings: tuple
+    provenance: dict
+    config: GPECConfig
+
+    def __post_init__(self):
+        if self.stability not in _STABILITIES:
+            raise ValueError(f"stability must be one of {_STABILITIES}, got {self.stability!r}")
+        object.__setattr__(self, "warnings", tuple(self.warnings))
+        object.__setattr__(self, "provenance", dict(self.provenance))
+
+    def to_dict(self):
+        """The fields as a dict of deep copies, with config as a dict."""
+        return dataclasses.asdict(self)
+
+    def __reduce__(self):
+        return _rebuild, (type(self), _field_values(self))
+
+
+class GPECRunError(RuntimeError):
+    """A GPEC run failed in Julia. warnings holds the GPEC warnings given before the failure."""
+
+    def __init__(self, message, warnings=()):
+        super().__init__(message)
+        self.warnings = tuple(warnings)
+
+    def __reduce__(self):
+        return type(self), (self.args[0], self.warnings)
