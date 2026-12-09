@@ -9,6 +9,7 @@ The files in tests/data/ load with numpy alone:
 import importlib.util
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import h5py  # noqa: F401  # h5py can't load its HDF5 library after Julia has loaded its own libcurl
 import numpy as np
@@ -100,8 +101,10 @@ def arc_integration():
 
 @pytest.fixture(scope="session")
 def gpec_readers():
-    """examples/GPEC_DIIID_history_example.py, for history_state and geqdsk_state."""
-    return _load_module("GPEC_DIIID_history_example", EXAMPLES_DIR)
+    """history_state and geqdsk_state of the GPEC DIII-D examples."""
+    history = _load_module("GPEC_DIIID_history_example", EXAMPLES_DIR)
+    geqdsk = _load_module("GPEC_DIIID_geqdsk_example", EXAMPLES_DIR)
+    return SimpleNamespace(history_state=history.history_state, geqdsk_state=geqdsk.geqdsk_state)
 
 
 @pytest.fixture(scope="session")

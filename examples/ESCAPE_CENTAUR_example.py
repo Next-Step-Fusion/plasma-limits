@@ -34,16 +34,15 @@ def centaur_state(path, step=-1):
     with h5py.File(path, "r") as f:
         s = {key: value[step] for key, value in f["history/state"].items()}
 
-    two_pi = 2 * np.pi
     psi_profile = s["psi_profile"]
     psi_N = (psi_profile - psi_profile[0]) / (psi_profile[-1] - psi_profile[0])  # psi_profile[-1] = psi_separatrix
 
     return PedestalPlasmaState(
         R=s["x_psi"],
         Z=s["y_psi"],
-        psi=s["psi"].T / two_pi,  # (R, Z) -> (Z, R), Wb -> Wb/rad
-        psi_axis=s["psi_axis"] / two_pi,
-        psi_boundary=s["psi_separatrix"] / two_pi,  # psi_boundary in the file is the psi_N = 0.995 surface
+        psi=s["psi"].T / (2 * np.pi),  # (R, Z) -> (Z, R), Wb -> Wb/rad
+        psi_axis=s["psi_axis"] / (2 * np.pi),
+        psi_boundary=s["psi_separatrix"] / (2 * np.pi),  # psi_boundary in the file is the psi_N = 0.995 surface
         R_axis=s["magnetic_center"][0],
         Z_axis=s["magnetic_center"][1],
         Ip=s["plasma_current"],

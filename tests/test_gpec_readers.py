@@ -1,4 +1,4 @@
-"""The readers of examples/GPEC_DIIID_history_example.py on the data of tests/data/gpec/."""
+"""The readers of the GPEC DIII-D examples on the data of tests/data/gpec/."""
 from pathlib import Path
 
 import h5py
