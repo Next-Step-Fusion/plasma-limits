@@ -120,6 +120,16 @@ _WALLS = ("none", "ideal_conformal")
 _ALGORITHMS = ("Forward", "Riccati")
 _PSIHIGH = 0.995  # Outer end of the GPEC radial domain [psi_N].
 
+# Fixed GPEC settings. imas_cocos=2: psi goes to GPEC in Wb/rad, without a 2*pi factor.
+_EQUILIBRIUM_FIXED = {"imas_cocos": 2, "jac_type": "hamada", "grid_type": "auto", "mpsi": 0,
+                      "psihigh": _PSIHIGH, "flux_surface_rtol": 1e-10}
+_FORCE_BALANCE_FIXED = {"vac_flag": True, "frobenius_psi_max": 0.0, "qhigh": 1e3, "truncate_at_rational_offset": True,
+                        "rational_offset_fraction": 0.2, "mtheta_vacuum": 960}
+_INTEGRATOR_FIXED = {
+    "Forward": {"eulerlagrange_tolerance": 1e-10, "save_interval": 1, "renorm_threshold": 1e3},
+    "Riccati": {"eulerlagrange_tolerance": 1e-10, "save_interval": 1},
+}
+
 
 @dataclass(frozen=True, kw_only=True)
 class GPECConfig:
@@ -202,3 +212,16 @@ class GPECConfig:
             raise ValueError(f"singfac_min must be positive, got {self.singfac_min!r}")
         if self.algorithm not in _ALGORITHMS:
             raise ValueError(f"algorithm must be one of {_ALGORITHMS}, got {self.algorithm!r}")
+
+    def _equilibrium_keywords(self):
+        """Keywords of GPEC's PlasmaEquilibrium(dd; ...)."""
+        return {**_EQUILIBRIUM_FIXED, "psilow": self.psilow, "psi_accuracy": self.psi_accuracy, "mtheta": self.mtheta}
+
+    def _force_balance_keywords(self):
+        """Keywords of GPEC's ForceBalanceProblem(equilibrium; ...), without the wall."""
+        return {"nn": self.n, **_FORCE_BALANCE_FIXED, "qlow": self.qlow, "delta_mlow": self.delta_mlow,
+                "delta_mhigh": self.delta_mhigh, "singfac_min": self.singfac_min}
+
+    def _integrator_keywords(self):
+        """Keywords of GPEC's Forward(; ...) or Riccati(; ...), as algorithm selects."""
+        return dict(_INTEGRATOR_FIXED[self.algorithm])

@@ -74,3 +74,56 @@ VALUE_ERRORS = {
 def test_invalid_value_raises(change, match):
     with pytest.raises(ValueError, match=match):
         GPECConfig(**change)
+
+
+def _pr5_solver_settings(preset):
+    """PR #5's GPECConfig(preset=...).solver_settings(), written out."""
+    fine = preset != "baseline"
+    riccati = preset == "riccati"
+    return {
+        "equilibrium": {"eq_type": "efit", "eq_filename": "", "jac_type": "hamada", "grid_type": "auto", "mpsi": 0,
+                        "psilow": 1e-5 if preset == "core" else 1e-4, "psihigh": 0.995,
+                        "psi_accuracy": 0.00025 if fine else 0.001, "mtheta": 1028 if fine else 514,
+                        "flux_surface_rtol": 1e-10},
+        "force_balance": {"nn": 1, "vac_flag": True, "frobenius_psi_max": 0.0, "qlow": 1.02, "qhigh": 1e3,
+                          "truncate_at_rational_offset": True, "rational_offset_fraction": 0.2,
+                          "delta_mlow": 12 if fine else 8, "delta_mhigh": 12 if fine else 8, "mtheta_vacuum": 960,
+                          "singfac_min": 1e-4 if riccati else 1e-6},
+        "algorithm": "Riccati" if riccati else "Forward",
+        "integration": {"eulerlagrange_tolerance": 1e-10, "save_interval": 1, "renorm_threshold": 1e3},
+    }
+
+
+def _preset(name):
+    fine = dataclasses.replace(GPECConfig(), psi_accuracy=2.5e-4, mtheta=1028, delta_mlow=12, delta_mhigh=12)
+    return {"baseline": GPECConfig(), "fine": fine, "core": dataclasses.replace(fine, psilow=1e-5),
+            "riccati": dataclasses.replace(fine, algorithm="Riccati", singfac_min=1e-4)}[name]
+
+
+@pytest.mark.parametrize("preset", ["baseline", "fine", "core", "riccati"])
+def test_keywords_equal_pr5_settings(preset):
+    config, expected = _preset(preset), _pr5_solver_settings(preset)
+    equilibrium = dict(expected["equilibrium"])
+    # PlasmaEquilibrium(dd) sets eq_type="imas"; psi goes in Wb/rad (COCOS 2).
+    del equilibrium["eq_type"], equilibrium["eq_filename"]
+    equilibrium["imas_cocos"] = 2
+    integrator = dict(expected["integration"])
+    if preset == "riccati":
+        del integrator["renorm_threshold"]  # GPEC's Riccati has no such field.
+    assert config._equilibrium_keywords() == equilibrium
+    assert config._force_balance_keywords() == expected["force_balance"]
+    assert config.algorithm == expected["algorithm"]
+    assert config._integrator_keywords() == integrator
+
+
+def test_keywords_follow_the_fields():
+    config = GPECConfig(n=3, qlow=1.5)
+    assert config._force_balance_keywords()["nn"] == 3
+    assert config._force_balance_keywords()["qlow"] == 1.5
+
+
+def test_keywords_are_new_dicts():
+    config = GPECConfig()
+    for method in (config._equilibrium_keywords, config._force_balance_keywords, config._integrator_keywords):
+        method()["psilow"] = -1.0
+        assert method().get("psilow") != -1.0
