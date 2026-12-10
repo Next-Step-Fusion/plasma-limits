@@ -45,3 +45,15 @@ def test_beta_scan_example(tmp_path):
     assert limits["tokamaker"] == (pytest.approx(2.325320, rel=1e-2), "case_05", "case_06")
     assert list(tmp_path.iterdir()) == []
     assert _submodule_status() == status_before
+
+
+@pytest.mark.slow
+def test_resolution_check_example(tmp_path):
+    run = subprocess.run([sys.executable, str(EXAMPLES_DIR / "GPEC_DIIID_resolution_check_example.py")], cwd=tmp_path,
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr[-3000:]
+    checks = {match[1]: (float(match[2]), match[3]) for match in
+              re.finditer(r"^(\w+) resolution: spread (\S+), (\w+)$", run.stdout, re.MULTILINE)}
+    assert checks.keys() == {"nsfsim", "tokamaker"}
+    assert all(status == "passed" and spread < 0.01 for spread, status in checks.values()), checks
+    assert list(tmp_path.iterdir()) == []

@@ -31,7 +31,10 @@ def instability_reason(result):
 
 
 def scan(family, model):
-    """Run all points of one family and print one line per point and the beta limit."""
+    """Run all points of one family and print one line per point and the beta limit.
+
+    Returns the manifest points and the BetaLimit.
+    """
     manifest = tomllib.loads((DIIID_DIR / "inputs" / f"{family}.toml").read_text())
     ids = [point["id"] for point in manifest["points"]]
     results = []
@@ -54,6 +57,7 @@ def scan(family, model):
         print(f"{family} limit: {limit.status} at {ids[i]}; {ids[i]}: {instability_reason(results[i])}")
     else:
         print(f"{family} limit: {limit.status}")
+    return manifest["points"], limit
 
 
 if __name__ == "__main__":
