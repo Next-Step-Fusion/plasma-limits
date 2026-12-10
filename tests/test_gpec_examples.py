@@ -1,4 +1,5 @@
 """The GPEC examples run as scripts and write no file."""
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,5 +27,21 @@ def test_example_runs(tmp_path, name, prefix, verdicts):
     assert run.returncode == 0, run.stderr[-3000:]
     assert [line.split(":")[1].split(",")[0].strip() for line in run.stdout.splitlines()
             if line.startswith(prefix)] == verdicts
+    assert list(tmp_path.iterdir()) == []
+    assert _submodule_status() == status_before
+
+
+@pytest.mark.slow
+def test_beta_scan_example(tmp_path):
+    status_before = _submodule_status()
+    run = subprocess.run([sys.executable, str(EXAMPLES_DIR / "GPEC_DIIID_beta_scan_example.py")], cwd=tmp_path,
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr[-3000:]
+    limits = {match[1]: (float(match[2]), match[3], match[4]) for match in
+              re.finditer(r"^(\w+) limit: beta_N ([\d.]+), between (\w+) and (\w+);", run.stdout, re.MULTILINE)}
+    # PR #5 at GPEC f3dac441 (tests/data/gpec/reference/summary.json); TASK.md Step 1.19 analysis
+    assert limits.keys() == {"nsfsim", "tokamaker"}
+    assert limits["nsfsim"] == (pytest.approx(2.255849, rel=1e-2), "case_08", "case_09")
+    assert limits["tokamaker"] == (pytest.approx(2.325320, rel=1e-2), "case_05", "case_06")
     assert list(tmp_path.iterdir()) == []
     assert _submodule_status() == status_before
