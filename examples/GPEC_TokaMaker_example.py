@@ -1,10 +1,14 @@
-"""Run GPEC on a TokaMaker equilibrium of DIII-D 147131 at 2300 ms, in memory (ideal MHD, n = 1).
+"""Find the ideal n = 1 beta limits of DIII-D 147131 at 2300 ms with TokaMaker and GPEC, in memory.
 
 TokaMaker reconstructs the equilibrium from the kinetic EFIT g-file and the
-kinetic profiles in DIIID/tokamaker_147131/. Then it solves it again with the
-thermal pressure from the kinetic profiles, at fixed Ip, plasma shape and
-current density profile j_phi(psi_N). tokamaker_state takes the arrays of the
-solution from TokaMaker into a StabilityPlasmaState. No file is written.
+kinetic profiles in DIIID/tokamaker_147131/. Then it solves it again at
+multiples (fractions) of the thermal pressure from the kinetic profiles, at
+fixed Ip, plasma shape and current density profile j_phi(psi_N).
+tokamaker_state takes the arrays of each solution from TokaMaker into a
+StabilityPlasmaState, and GPEC runs on it. The script scans the pressure
+without a wall and with an ideal conformal wall (standoff 0.5) and prints the
+beta limit of each scan. A point where the TokaMaker solve does not converge
+is skipped. No file is written. The run takes about 7 minutes.
 
 Needs TokaMaker (OpenFUSIONToolkit, not a dependency of plasma-limits; it must
 be importable, for example from $OFT_ROOTPATH/python on PYTHONPATH) and GPEC
@@ -21,7 +25,8 @@ from OpenFUSIONToolkit.TokaMaker import TokaMaker
 from OpenFUSIONToolkit.TokaMaker.meshing import load_gs_mesh
 from OpenFUSIONToolkit.TokaMaker.util import get_jphi_from_GS, read_eqdsk
 
-from plasma_limits.mhd_stability.GPEC_interface import StabilityPlasmaState, load_gpec, run_gpec
+from GPEC_DIIID_beta_scan_example import instability_reason
+from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, StabilityPlasmaState, beta_limit, load_gpec, run_gpec
 
 DATA_DIR = Path(__file__).parent / "DIIID" / "tokamaker_147131"
 COIL_NAMES = ["ECOILA", "ECOILB", "F1A", "F2A", "F3A", "F4A", "F5A", "F6A", "F7A", "F8A", "F9A",
@@ -104,13 +109,36 @@ def tokamaker_state(gs, n_grid=257):
                                 Ip=gs.get_globals()[0], F=F, q=q, pressure=pressure)
 
 
+def pressure_scan(scan, model, label, fractions, config):
+    """Run GPEC at each pressure fraction; print one line per point and the beta limit of the scan."""
+    solved, results = [], []
+    for fraction in fractions:
+        try:
+            beta_N_tokamaker = scan.solve(fraction)
+        except ValueError:
+            print(f"{label} fraction {fraction:.2f}: TokaMaker did not converge, skipped", flush=True)
+            continue
+        state = tokamaker_state(scan.gs)
+        result = run_gpec(state, model, config)
+        solved.append(fraction)
+        results.append(result)
+        print(f"{label} fraction {fraction:.2f}: {result.stability}, delta_W {result.delta_W:+.6f}, "
+              f"beta_N {result.beta_N:.4f} (TokaMaker {beta_N_tokamaker:.4f}), q0 {result.q0:.4f}", flush=True)
+
+    limit = beta_limit([r.beta_N for r in results], [r.delta_W for r in results], [r.stability for r in results],
+                       [r.internal_crossings for r in results])
+    if limit.status == "bracketed":
+        low, high = limit.points
+        print(f"{label} limit: beta_N {limit.beta_N:.4f}, between fraction {solved[low]:.2f} and {solved[high]:.2f}; "
+              f"fraction {solved[high]:.2f}: {instability_reason(results[high])}")
+    else:
+        print(f"{label} limit: {limit.status}")
+
+
 if __name__ == "__main__":
     scan = PressureScan(DATA_DIR / "g147131.02300_DIIID_KEFIT", DATA_DIR / "g147131.02300_DIIID_KEFIT_corrected.kin",
                         DATA_DIR / "DIIID_mesh.h5")
-    fraction = 1.0
-    beta_N_tokamaker = scan.solve(fraction)
     model = load_gpec()
-    state = tokamaker_state(scan.gs)
-    result = run_gpec(state, model)
-    print(f"fraction {fraction:.2f}: {result.stability}, delta_W {result.delta_W:+.6f}, beta_N {result.beta_N:.4f} "
-          f"(TokaMaker {beta_N_tokamaker:.4f}), q0 {result.q0:.4f}")
+    pressure_scan(scan, model, "no wall", np.linspace(1.0, 1.8, 8), GPECConfig())
+    pressure_scan(scan, model, "wall", np.linspace(1.0, 2.8, 10),
+                  GPECConfig(wall="ideal_conformal", standoff_fraction=0.5))

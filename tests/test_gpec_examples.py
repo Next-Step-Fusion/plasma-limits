@@ -65,9 +65,9 @@ def test_tokamaker_example(tmp_path):
     run = subprocess.run([sys.executable, str(EXAMPLES_DIR / "GPEC_TokaMaker_example.py")], cwd=tmp_path,
                          capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-3000:]
-    match = re.search(r"^fraction 1.00: (\w+), delta_W (\S+), beta_N (\S+)", run.stdout, re.MULTILINE)
-    # TASK.md Step 1.21: in-memory state at OFT 26.9, GPEC d2b9602
-    assert match[1] == "stable"
-    assert float(match[2]) == pytest.approx(0.6068216, rel=1e-3)
-    assert float(match[3]) == pytest.approx(1.5912, abs=1e-4)
+    limits = {match[1]: (float(match[2]), match[3], match[4]) for match in re.finditer(
+        r"^(no wall|wall) limit: beta_N (\S+), between fraction (\S+) and (\S+);", run.stdout, re.MULTILINE)}
+    # OFT 26.9, GPEC d2b9602 (TASK.md Step 1.23); the PR #2 notebook gave 2.34 and 3.45
+    assert limits == {"no wall": (pytest.approx(2.3063, rel=1e-3), "1.34", "1.46"),
+                      "wall": (pytest.approx(3.1872, rel=1e-3), "1.80", "2.20")}
     assert list(tmp_path.iterdir()) == []
