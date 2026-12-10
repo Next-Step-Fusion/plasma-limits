@@ -4,15 +4,26 @@ module GPECBridge
 using GeneralizedPerturbedEquilibrium, LinearAlgebra, Logging
 const GPEC = GeneralizedPerturbedEquilibrium
 
-# Keeps the texts of warnings and errors; @info and @debug are dropped.
-struct WarningLog <: AbstractLogger
+const CROSSING_RECORD = r"^Zero crossing detected at ψ = (\S+)$"
+
+# Keeps the texts of warnings and errors, and the ψ_N of each zero crossing that GPEC counts
+# (its @info record). Other @info and @debug records are dropped.
+struct RunLog <: AbstractLogger
     messages::Vector{String}
+    crossing_psi::Vector{Float64}
 end
-Logging.min_enabled_level(::WarningLog) = Logging.Warn
-Logging.shouldlog(::WarningLog, args...) = true
-Logging.catch_exceptions(::WarningLog) = false
-Logging.handle_message(logger::WarningLog, level, message, args...; kwargs...) =
-    push!(logger.messages, string(message))
+RunLog() = RunLog(String[], Float64[])
+Logging.min_enabled_level(::RunLog) = Logging.Info
+Logging.shouldlog(::RunLog, args...) = true
+Logging.catch_exceptions(::RunLog) = false
+function Logging.handle_message(logger::RunLog, level, message, args...; kwargs...)
+    text = string(message)
+    if level >= Logging.Warn
+        push!(logger.messages, text)
+    elseif (crossing = match(CROSSING_RECORD, text)) !== nothing
+        push!(logger.crossing_psi, parse(Float64, crossing[1]))
+    end
+end
 
 """A NamedTuple of the keywords; juliacall converts the values of a Python dict given as `**d`."""
 namedtuple(; kw...) = NamedTuple(kw)
@@ -44,26 +55,34 @@ end
 
 antisymmetry(a) = norm(a - a') / max(norm(a + a'), eps())
 
-"""The diagnostics of the least stable free-boundary mode, with the names of the GPECResult fields."""
-function diagnostics(result)
+"""
+The diagnostics of the least stable free-boundary mode, with the names of the GPECResult fields.
+`crossing_psi`: ψ_N of the zero crossings that GPEC counted.
+"""
+function diagnostics(result, crossing_psi)
     free = result.free_boundary
     i = argmin(real.(free.et))
     energy = free.et[i]
+    power = abs2.(free.wt[:, i])
+    k = argmax(power)
     return (delta_W=real(energy), delta_W_imag=imag(energy),
+        delta_W_plasma=real(free.ep[i]), delta_W_vacuum=real(free.ev[i]),
+        mode_m=result.mlow + k - 1, mode_m_share=power[k] / sum(power),
         beta_N=result.equil.params.betan, q0=result.equil.params.q0,
         internal_crossings=result.diagnostics === nothing ? -1 : result.diagnostics.nzero,
+        crossing_psi_N=crossing_psi, crossing_q=result.equil.profiles.q_spline.(crossing_psi),
         imag_energy_fraction=abs(imag(energy)) / max(abs(free.ep[i]) + abs(free.ev[i]), eps()),
         plasma_asymmetry=antisymmetry(free.wp), vacuum_asymmetry=antisymmetry(free.wv),
         psi_N_start=result.psilow, psi_N_end=result.psilim,
         radial_nodes=length(result.equil.profiles.xs), poloidal_modes=result.mpert)
 end
 
-function solve_ideal(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction)
+function solve_ideal(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, logger)
     equilibrium = GPEC.PlasmaEquilibrium(make_dd(inputs); equilibrium_kw...)
     wall = standoff_fraction === nothing ? nothing : GPEC.Vacuum.ConformalWall(; standoff_fraction)
     problem = GPEC.ForceBalanceProblem(equilibrium; wall, force_balance_kw...)
     integrator = algorithm == "Riccati" ? GPEC.Riccati(; integrator_kw...) : GPEC.Forward(; integrator_kw...)
-    return diagnostics(GPEC.solve(problem, integrator; verbose=false))
+    return diagnostics(GPEC.solve(problem, integrator; verbose=false), logger.crossing_psi)
 end
 
 """
@@ -73,10 +92,10 @@ One run; standoff_fraction `nothing` means no wall. Returns `(diagnostics, error
 on a Julia exception, diagnostics is `nothing` and error is the error text with its backtrace.
 """
 function evaluate(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction)
-    logger = WarningLog(String[])
+    logger = RunLog()
     try
         result = with_logger(logger) do
-            solve_ideal(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction)
+            solve_ideal(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, logger)
         end
         return (result, nothing, logger.messages)
     catch exception

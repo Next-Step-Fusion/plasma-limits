@@ -347,9 +347,14 @@ class GPECResult:
         tearing modes.
     delta_W, delta_W_imag: real and imaginary part of the total energy of the
         least stable free-boundary mode (GPEC's normalization).
+    delta_W_plasma, delta_W_vacuum: real plasma and vacuum parts of delta_W.
+    mode_m, mode_m_share: the poloidal mode number m with the largest share
+        of the least stable mode's |amplitude|^2, and that share (0 to 1).
     beta_N, q0: normalized beta and q on the axis, from GPEC's equilibrium.
     internal_crossings: zero crossings of the fixed-boundary stability
         criterion; -1 if GPEC gave no count.
+    crossings: (psi_N, q) of each counted crossing; GPEC gives psi_N to 3
+        decimals.
     Numerical checks (the verdict is inconclusive at 1e-3 or more):
         imag_energy_fraction: |imaginary part| of the energy over |plasma
             energy| + |vacuum energy|.
@@ -365,9 +370,14 @@ class GPECResult:
     stability: str
     delta_W: float
     delta_W_imag: float
+    delta_W_plasma: float
+    delta_W_vacuum: float
+    mode_m: int
+    mode_m_share: float
     beta_N: float
     q0: float
     internal_crossings: int
+    crossings: tuple
     imag_energy_fraction: float
     plasma_asymmetry: float
     vacuum_asymmetry: float
@@ -382,6 +392,7 @@ class GPECResult:
     def __post_init__(self):
         if self.stability not in _STABILITIES:
             raise ValueError(f"stability must be one of {_STABILITIES}, got {self.stability!r}")
+        object.__setattr__(self, "crossings", tuple(tuple(crossing) for crossing in self.crossings))
         object.__setattr__(self, "warnings", tuple(self.warnings))
         object.__setattr__(self, "provenance", dict(self.provenance))
 
@@ -404,9 +415,9 @@ class GPECRunError(RuntimeError):
         return type(self), (self.args[0], self.warnings)
 
 
-_FLOAT_DIAGNOSTICS = ("delta_W", "delta_W_imag", "beta_N", "q0", "imag_energy_fraction", "plasma_asymmetry",
-                      "vacuum_asymmetry", "psi_N_start", "psi_N_end")
-_INT_DIAGNOSTICS = ("internal_crossings", "radial_nodes", "poloidal_modes")
+_FLOAT_DIAGNOSTICS = ("delta_W", "delta_W_imag", "delta_W_plasma", "delta_W_vacuum", "mode_m_share", "beta_N", "q0",
+                      "imag_energy_fraction", "plasma_asymmetry", "vacuum_asymmetry", "psi_N_start", "psi_N_end")
+_INT_DIAGNOSTICS = ("mode_m", "internal_crossings", "radial_nodes", "poloidal_modes")
 
 
 def run_gpec(state, model, config=GPECConfig()):
@@ -436,6 +447,8 @@ def run_gpec(state, model, config=GPECConfig()):
         raise GPECRunError(str(error), warnings)
     values = {name: float(getattr(diagnostics, name)) for name in _FLOAT_DIAGNOSTICS}
     values.update({name: int(getattr(diagnostics, name)) for name in _INT_DIAGNOSTICS})
+    values["crossings"] = tuple((float(psi_N), float(q))
+                                for psi_N, q in zip(diagnostics.crossing_psi_N, diagnostics.crossing_q))
     stability = _classify(**{name: values[name] for name in (
         "delta_W", "delta_W_imag", "beta_N", "imag_energy_fraction", "plasma_asymmetry", "vacuum_asymmetry",
         "internal_crossings")})

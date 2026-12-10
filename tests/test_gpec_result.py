@@ -38,8 +38,9 @@ def test_classify(change, expected):
 
 
 def _result(**changes):
-    values = dict(stability="stable", delta_W=0.596, delta_W_imag=-1e-13, beta_N=2.24, q0=1.037,
-                  internal_crossings=0, imag_energy_fraction=1e-13, plasma_asymmetry=1e-12, vacuum_asymmetry=0.0,
+    values = dict(stability="stable", delta_W=0.596, delta_W_imag=-1e-13, delta_W_plasma=-1.2, delta_W_vacuum=1.796,
+                  mode_m=5, mode_m_share=0.87, beta_N=2.24, q0=1.037, internal_crossings=0, crossings=[],
+                  imag_energy_fraction=1e-13, plasma_asymmetry=1e-12, vacuum_asymmetry=0.0,
                   psi_N_start=1e-4, psi_N_end=0.983, radial_nodes=400, poloidal_modes=35,
                   warnings=["edge q is high"], provenance={"gpec_rev": "d2b9602"}, config=GPECConfig())
     return GPECResult(**{**values, **changes})
@@ -52,6 +53,10 @@ def test_result_fields_are_keyword_only_and_frozen():
         result.delta_W = 0.0
     with pytest.raises(TypeError):
         GPECResult("stable")
+
+
+def test_result_crossings_are_tuples():
+    assert _result(crossings=[[0.97, 4.71]]).crossings == ((0.97, 4.71),)
 
 
 def test_result_rejects_unknown_stability():
