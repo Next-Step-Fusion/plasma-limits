@@ -13,6 +13,12 @@ computes:
 - The tearing stability index $\Delta'$ at the 2/1 surface.
 - The Glasser correction $\Delta_{crit}$ at the same surface, using GPEC's SLAYER inner-layer model.
 
+GPEC gives $\Delta'$ per unit $\psi_N$, and SLAYER gives $\Delta_{crit}$ with the surface minor
+radius $r_s$ as reference length. The notebook converts $\Delta'$ to the $r_s$ reference with
+$\hat{\Delta}' = K^{2\alpha}\Delta'$ (`k_ref` and `alpha_mercier` from SLAYER, the diagonal of
+GPEC's `Tearing.delta_prime_to_rs_reference`) before it calculates
+$\Delta_{eff} = \hat{\Delta}' - \Delta_{crit}$.
+
 The scan is then repeated with an ideal conducting wall that follows the plasma boundary, to
 show how the wall raises the ideal $\beta_N$ limit and changes $\Delta'$.
 
