@@ -461,8 +461,8 @@ class BetaLimit:
     """The beta limit of a scan, from beta_limit.
 
     status: 'bracketed', 'insufficient_points', 'invalid_beta_order',
-        'blocked_by_failed_screening', 'lowest_point_already_unstable' or
-        'no_unstable_point_in_scan'.
+        'blocked_by_failed_screening', 'fixed_boundary_unstable',
+        'lowest_point_already_unstable' or 'no_unstable_point_in_scan'.
     beta_N: the linear zero of delta_W between the two bracket points. The
         bracket is the resolution of the scan; the interpolation adds no
         equilibrium. None unless status is 'bracketed'.
@@ -478,17 +478,21 @@ class BetaLimit:
     points: tuple = ()
 
 
-def beta_limit(beta_N, delta_W, stability=None):
+def beta_limit(beta_N, delta_W, stability=None, internal_crossings=None):
     """The first stable-to-unstable bracket of a scan and the zero of delta_W in it.
 
     beta_N, delta_W: one value per point, in scan order. The points are not
         sorted: beta_N must increase strictly in the given order.
     stability: None, or the stability of each point (GPECResult.stability).
         An 'inconclusive' point at or before the bracket stops the scan.
+    internal_crossings: None, or the crossing count of each point
+        (GPECResult.internal_crossings). A point with a crossing at or before
+        the bracket stops the scan: its delta_W does not give the stability
+        of the free-boundary mode.
 
     A point is unstable if delta_W <= 0. Points after the first bracket have
     no effect. Returns a BetaLimit. Raises ValueError on arguments of a wrong
-    shape or an unknown stability value.
+    shape, an unknown stability value or a crossing count of a wrong length.
     """
     beta_N = np.asarray(beta_N, dtype=np.float64)
     delta_W = np.asarray(delta_W, dtype=np.float64)
@@ -501,11 +505,18 @@ def beta_limit(beta_N, delta_W, stability=None):
         unknown = set(stability) - set(_STABILITIES)
         if unknown:
             raise ValueError(f"stability values must be in {_STABILITIES}, got {sorted(unknown)}")
+    if internal_crossings is not None:
+        internal_crossings = tuple(internal_crossings)
+        if len(internal_crossings) != len(beta_N):
+            raise ValueError(f"internal_crossings must have one value per point ({len(beta_N)}), "
+                             f"got {len(internal_crossings)}")
     if len(beta_N) < 2:
         return BetaLimit(status="insufficient_points")
     for i in range(len(beta_N)):
         if stability is not None and stability[i] == "inconclusive":
             return BetaLimit(status="blocked_by_failed_screening", points=(i,))
+        if internal_crossings is not None and internal_crossings[i] > 0:
+            return BetaLimit(status="fixed_boundary_unstable", points=(i,))
         if not (math.isfinite(beta_N[i]) and math.isfinite(delta_W[i])) or (i and beta_N[i] <= beta_N[i - 1]):
             return BetaLimit(status="invalid_beta_order", points=(i,))
         if delta_W[i] <= 0.0:

@@ -31,6 +31,23 @@ def test_inconclusive_point_before_the_bracket_blocks():
     assert result == BetaLimit(status="blocked_by_failed_screening", points=(1,))
 
 
+@pytest.mark.parametrize("internal_crossings, point", [([0, 1, 0, 0], 1), ([0, 0, 2, 0], 2)])
+def test_crossing_at_or_before_the_bracket_stops(internal_crossings, point):
+    result = beta_limit([1.0, 2.0, 3.0, 4.0], [1.0, 0.3, -0.1, -0.5], internal_crossings=internal_crossings)
+    assert result == BetaLimit(status="fixed_boundary_unstable", points=(point,))
+
+
+def test_crossing_after_the_bracket_has_no_effect():
+    result = beta_limit([1.0, 2.0, 3.0, 4.0], [1.0, 0.3, -0.1, 2.2], ["stable", "stable", "unstable", "unstable"],
+                        [0, 0, 0, 1])
+    assert (result.status, result.points) == ("bracketed", (1, 2))
+
+
+def test_inconclusive_point_without_crossing_count_blocks():
+    result = beta_limit([2.0, 3.0], [0.4, -0.4], ["inconclusive", "unstable"], [-1, 0])
+    assert result == BetaLimit(status="blocked_by_failed_screening", points=(0,))
+
+
 def test_lowest_point_already_unstable():
     assert beta_limit([2.0, 3.0], [-0.1, -0.2]) == BetaLimit(status="lowest_point_already_unstable", points=(0,))
 
@@ -59,6 +76,7 @@ def test_insufficient_points(beta_N, delta_W):
     (([[1.0, 2.0]], [[0.1, -0.1]]), "1D arrays"),
     (([1.0, 2.0], [0.1, -0.1], ["stable"]), "one value per point"),
     (([1.0, 2.0], [0.1, -0.1], ["stable", "marginal"]), "stability values must be in"),
+    (([1.0, 2.0], [0.1, -0.1], None, [0]), "internal_crossings must have one value per point"),
 ])
 def test_wrong_arguments_raise(args, match):
     with pytest.raises(ValueError, match=match):
