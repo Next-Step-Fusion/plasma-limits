@@ -26,3 +26,11 @@ g-file. `tests/test_reference_data.py` checks the sha256 values.
 The ideal MHD examples use the g-files only. The kinetic profiles are for tearing stability.
 
 NSFsim case_08, case_09 and case_14 are also in `tests/data/gpec/` (the same bytes).
+
+## TokaMaker inputs of 147131 at 2300 ms
+
+`tokamaker_147131/` holds the inputs of the PR #2 notebook (`examples/GPEC_Coupling/`, commit `6c0257d`,
+Adriana Ghiozzi), copied byte for byte: `g147131.02300_DIIID_KEFIT` (kinetic EFIT g-file),
+`g147131.02300_DIIID_KEFIT_corrected.kin` (n_e, n_i, T_e, T_i, ω_E×B against ψ_N) and `DIIID_mesh.h5`
+(the DIII-D TokaMaker mesh of the OFT DIII-D baseline example). `GPEC_TokaMaker_example.py` uses them;
+it needs TokaMaker, which is not a dependency of plasma-limits.

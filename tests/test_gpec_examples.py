@@ -57,3 +57,17 @@ def test_resolution_check_example(tmp_path):
     assert checks.keys() == {"nsfsim", "tokamaker"}
     assert all(status == "passed" and spread < 0.01 for spread, status in checks.values()), checks
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.slow
+def test_tokamaker_example(tmp_path):
+    pytest.importorskip("OpenFUSIONToolkit", reason="TokaMaker is not a dependency of plasma-limits")
+    run = subprocess.run([sys.executable, str(EXAMPLES_DIR / "GPEC_TokaMaker_example.py")], cwd=tmp_path,
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr[-3000:]
+    match = re.search(r"^fraction 1.00: (\w+), delta_W (\S+), beta_N (\S+)", run.stdout, re.MULTILINE)
+    # TASK.md Step 1.21: in-memory state at OFT 26.9, GPEC d2b9602
+    assert match[1] == "stable"
+    assert float(match[2]) == pytest.approx(0.6068216, rel=1e-3)
+    assert float(match[3]) == pytest.approx(1.5912, abs=1e-4)
+    assert list(tmp_path.iterdir()) == []
