@@ -66,7 +66,7 @@ def test_wrong_type_raises_before_gpec(state, argument, match):
 
 @pytest.mark.parametrize("config, standoff", [(GPECConfig(), None),
                                               (GPECConfig(wall="ideal_conformal", standoff_fraction=0.3), 0.3),
-                                              (GPECConfig(algorithm="Riccati"), None)])
+                                              (GPECConfig(algorithm="Forward"), None)])
 def test_arguments_given_to_the_bridge(state, config, standoff):
     model = stub_model(answer())
     run_gpec(state, model, config)

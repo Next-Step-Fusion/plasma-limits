@@ -170,11 +170,10 @@ class GPECConfig:
         algorithm: 'Forward' or 'Riccati' integration.
 
     The defaults are the baseline settings of the DIII-D scans. Their
-    numerical checks change these fields (core and riccati include fine):
+    numerical checks change these fields (core includes fine):
         fine = dataclasses.replace(config, psi_accuracy=2.5e-4, mtheta=1028,
                                    delta_mlow=12, delta_mhigh=12)
         core = dataclasses.replace(fine, psilow=1e-5)
-        riccati = dataclasses.replace(fine, algorithm='Riccati', singfac_min=1e-4)
 
     The constructor raises TypeError on a wrong type and ValueError on a
     value that GPEC can't use.
@@ -190,8 +189,8 @@ class GPECConfig:
     mtheta: int = 514
     delta_mlow: int = 8
     delta_mhigh: int = 8
-    singfac_min: float = 1e-6
-    algorithm: str = "Forward"
+    singfac_min: float = 1e-4
+    algorithm: str = "Riccati"
 
     def __post_init__(self):
         for name in ("n", "mtheta", "delta_mlow", "delta_mhigh"):
@@ -272,7 +271,7 @@ def load_gpec():
     before Julia starts in the process (for example before load_eped_model).
     The load runs GPEC once on a packaged equilibrium (DIII-D, from NSFsim) with
     GPECConfig(), so that Julia compiles the run here and not in the first run.
-    A config with a wall or with Riccati compiles more on its first run.
+    A config with a wall or with Forward compiles more on its first run.
     Julia is not safe across fork, so parallel runs must start their
     processes with 'spawn'.
     """

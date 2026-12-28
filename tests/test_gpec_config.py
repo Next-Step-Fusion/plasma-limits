@@ -5,9 +5,10 @@ import pytest
 
 from plasma_limits.mhd_stability.GPEC_interface import GPECConfig
 
-# The baseline settings of PR #5 (solver_settings() with preset='baseline').
+# The baseline settings of PR #5 (solver_settings() with preset='baseline'), with the settings of its
+# riccati preset for the integrator (algorithm, singfac_min).
 BASELINE = dict(n=1, wall="none", standoff_fraction=0.5, qlow=1.02, psilow=1e-4, psi_accuracy=1e-3,
-                mtheta=514, delta_mlow=8, delta_mhigh=8, singfac_min=1e-6, algorithm="Forward")
+                mtheta=514, delta_mlow=8, delta_mhigh=8, singfac_min=1e-4, algorithm="Riccati")
 
 
 def test_defaults_are_the_baseline():
@@ -27,9 +28,7 @@ def test_frozen():
 def test_presets_of_the_docstring():
     fine = dataclasses.replace(GPECConfig(), psi_accuracy=2.5e-4, mtheta=1028, delta_mlow=12, delta_mhigh=12)
     core = dataclasses.replace(fine, psilow=1e-5)
-    riccati = dataclasses.replace(fine, algorithm="Riccati", singfac_min=1e-4)
     assert (core.psilow, core.mtheta) == (1e-5, 1028)
-    assert (riccati.algorithm, riccati.singfac_min, riccati.delta_mhigh) == ("Riccati", 1e-4, 12)
 
 
 def test_valid_values_pass():
@@ -79,7 +78,6 @@ def test_invalid_value_raises(change, match):
 def _pr5_solver_settings(preset):
     """PR #5's GPECConfig(preset=...).solver_settings(), written out."""
     fine = preset != "baseline"
-    riccati = preset == "riccati"
     return {
         "equilibrium": {"eq_type": "efit", "eq_filename": "", "jac_type": "hamada", "grid_type": "auto", "mpsi": 0,
                         "psilow": 1e-5 if preset == "core" else 1e-4, "psihigh": 0.995,
@@ -88,32 +86,33 @@ def _pr5_solver_settings(preset):
         "force_balance": {"nn": 1, "vac_flag": True, "frobenius_psi_max": 0.0, "qlow": 1.02, "qhigh": 1e3,
                           "truncate_at_rational_offset": True, "rational_offset_fraction": 0.2,
                           "delta_mlow": 12 if fine else 8, "delta_mhigh": 12 if fine else 8, "mtheta_vacuum": 960,
-                          "singfac_min": 1e-4 if riccati else 1e-6},
-        "algorithm": "Riccati" if riccati else "Forward",
+                          "singfac_min": 1e-6},
+        "algorithm": "Forward",
         "integration": {"eulerlagrange_tolerance": 1e-10, "save_interval": 1, "renorm_threshold": 1e3},
     }
 
 
 def _preset(name):
     fine = dataclasses.replace(GPECConfig(), psi_accuracy=2.5e-4, mtheta=1028, delta_mlow=12, delta_mhigh=12)
-    return {"baseline": GPECConfig(), "fine": fine, "core": dataclasses.replace(fine, psilow=1e-5),
-            "riccati": dataclasses.replace(fine, algorithm="Riccati", singfac_min=1e-4)}[name]
+    return {"baseline": GPECConfig(), "fine": fine, "core": dataclasses.replace(fine, psilow=1e-5)}[name]
 
 
-@pytest.mark.parametrize("preset", ["baseline", "fine", "core", "riccati"])
+@pytest.mark.parametrize("preset", ["baseline", "fine", "core"])
 def test_keywords_equal_pr5_settings(preset):
     config, expected = _preset(preset), _pr5_solver_settings(preset)
     equilibrium = dict(expected["equilibrium"])
     # PlasmaEquilibrium(dd) sets eq_type="imas"; psi goes in Wb/rad (COCOS 2).
     del equilibrium["eq_type"], equilibrium["eq_filename"]
     equilibrium["imas_cocos"] = 2
+    force_balance = {**expected["force_balance"], "singfac_min": 1e-4}  # as PR #5's riccati preset
     integrator = dict(expected["integration"])
-    if preset == "riccati":
-        del integrator["renorm_threshold"]  # GPEC's Riccati has no such field.
+    del integrator["renorm_threshold"]  # GPEC's Riccati has no such field.
     assert config._equilibrium_keywords() == equilibrium
-    assert config._force_balance_keywords() == expected["force_balance"]
-    assert config.algorithm == expected["algorithm"]
+    assert config._force_balance_keywords() == force_balance
+    assert config.algorithm == "Riccati"
     assert config._integrator_keywords() == integrator
+    forward = dataclasses.replace(config, algorithm=expected["algorithm"])
+    assert forward._integrator_keywords() == expected["integration"]
 
 
 def test_keywords_follow_the_fields():

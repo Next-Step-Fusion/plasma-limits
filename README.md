@@ -171,7 +171,8 @@ Examples (no file is written):
   the same limits with finer GPEC settings.
 - [examples/GPEC_TokaMaker_example.py](examples/GPEC_TokaMaker_example.py): pressure scans of
   DIII-D 147131 with TokaMaker, without and with a wall, in memory. It needs TokaMaker
-  (OpenFUSIONToolkit), which is not a dependency of plasma-limits.
+  (OpenFUSIONToolkit 26.9), which is in the optional dependency group `tokamaker`:
+  `uv sync --group tokamaker`. An OpenFUSIONToolkit on `PYTHONPATH` comes before it.
 
 ### References
 

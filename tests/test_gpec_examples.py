@@ -1,4 +1,5 @@
 """The GPEC examples run as scripts and write no file."""
+import importlib.util
 import re
 import subprocess
 import sys
@@ -61,13 +62,15 @@ def test_resolution_check_example(tmp_path):
 
 @pytest.mark.slow
 def test_tokamaker_example(tmp_path):
-    pytest.importorskip("OpenFUSIONToolkit", reason="TokaMaker is not a dependency of plasma-limits")
+    # find_spec, not import: an imported OpenFUSIONToolkit wheel stops Julia from loading in this process.
+    if importlib.util.find_spec("OpenFUSIONToolkit") is None:
+        pytest.skip("TokaMaker is in the optional dependency group tokamaker")
     run = subprocess.run([sys.executable, str(EXAMPLES_DIR / "GPEC_TokaMaker_example.py")], cwd=tmp_path,
                          capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-3000:]
     limits = {match[1]: (float(match[2]), match[3], match[4]) for match in re.finditer(
         r"^(no wall|wall) limit: beta_N (\S+), between fraction (\S+) and (\S+);", run.stdout, re.MULTILINE)}
-    # OFT 26.9, GPEC d2b9602 (TASK.md Step 1.23); the PR #2 notebook gave 2.34 and 3.45
-    assert limits == {"no wall": (pytest.approx(2.3063, rel=1e-3), "1.34", "1.46"),
-                      "wall": (pytest.approx(3.1872, rel=1e-3), "1.80", "2.20")}
+    # OpenFUSIONToolkit 26.9 (PyPI), GPEC d2b9602; the PR #2 notebook gave 2.34 and 3.45
+    assert limits == {"no wall": (pytest.approx(2.3253, rel=1e-3), "1.46", "1.57"),
+                      "wall": (pytest.approx(3.6102, rel=1e-3), "2.20", "2.40")}
     assert list(tmp_path.iterdir()) == []

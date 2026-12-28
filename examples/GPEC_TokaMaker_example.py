@@ -10,20 +10,19 @@ without a wall and with an ideal conformal wall (standoff 0.5) and prints the
 beta limit of each scan. A point where the TokaMaker solve does not converge
 is skipped. No file is written. The run takes about 7 minutes.
 
-Needs TokaMaker (OpenFUSIONToolkit, not a dependency of plasma-limits; it must
-be importable, for example from $OFT_ROOTPATH/python on PYTHONPATH) and GPEC
-(git submodule dependencies/GPEC). The script builds the TokaMaker model
-before Julia starts. Run from the repository root:
+Needs TokaMaker (OpenFUSIONToolkit 26.9 of the optional dependency group
+tokamaker: uv sync --group tokamaker) and GPEC (git submodule
+dependencies/GPEC). The script loads GPEC before it imports
+OpenFUSIONToolkit: the libgfortran of the OpenFUSIONToolkit wheel is older
+than the libgfortran that Julia needs. OpenFUSIONToolkit imports h5py, and
+h5py must be imported before Julia starts. Run from the repository root:
     uv run python examples/GPEC_TokaMaker_example.py
 """
 from pathlib import Path
 
+import h5py  # noqa: F401
 import numpy as np
 import pandas as pd
-from OpenFUSIONToolkit import OFT_env
-from OpenFUSIONToolkit.TokaMaker import TokaMaker
-from OpenFUSIONToolkit.TokaMaker.meshing import load_gs_mesh
-from OpenFUSIONToolkit.TokaMaker.util import get_jphi_from_GS, read_eqdsk
 
 from GPEC_DIIID_beta_scan_example import instability_reason
 from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, StabilityPlasmaState, beta_limit, load_gpec, run_gpec
@@ -41,6 +40,12 @@ class PressureScan:
     """
 
     def __init__(self, gfile, kinetics_file, mesh_file):
+        # OpenFUSIONToolkit must be imported after load_gpec (see the module docstring).
+        from OpenFUSIONToolkit import OFT_env
+        from OpenFUSIONToolkit.TokaMaker import TokaMaker
+        from OpenFUSIONToolkit.TokaMaker.meshing import load_gs_mesh
+        from OpenFUSIONToolkit.TokaMaker.util import get_jphi_from_GS, read_eqdsk
+
         eqdsk = read_eqdsk(str(gfile))
         kinetics = pd.read_csv(kinetics_file, sep=r"\s+")
         self.ip = abs(eqdsk["ip"])
@@ -50,8 +55,9 @@ class PressureScan:
 
         self.gs = TokaMaker(OFT_env(nthreads=2))
         mesh_pts, mesh_lc, mesh_reg, coil_dict, cond_dict = load_gs_mesh(str(mesh_file))
-        self.gs.setup_model(r=mesh_pts, lc=mesh_lc, reg=mesh_reg, cond_dict=cond_dict, coil_dict=coil_dict, order=2,
-                            F0=abs(eqdsk["rcentr"] * eqdsk["bcentr"]))
+        self.gs.setup_mesh(r=mesh_pts, lc=mesh_lc, reg=mesh_reg)
+        self.gs.setup_regions(cond_dict=cond_dict, coil_dict=coil_dict)
+        self.gs.setup(order=2, F0=abs(eqdsk["rcentr"] * eqdsk["bcentr"]))
 
         # Reconstruction: the EFIT boundary as isoflux constraint, FF' and p' of the g-file.
         self.gs.set_coil_vsc({"F9A": 1.0, "F9B": -1.0})
@@ -136,9 +142,9 @@ def pressure_scan(scan, model, label, fractions, config):
 
 
 if __name__ == "__main__":
+    model = load_gpec()
     scan = PressureScan(DATA_DIR / "g147131.02300_DIIID_KEFIT", DATA_DIR / "g147131.02300_DIIID_KEFIT_corrected.kin",
                         DATA_DIR / "DIIID_mesh.h5")
-    model = load_gpec()
     pressure_scan(scan, model, "no wall", np.linspace(1.0, 1.8, 8), GPECConfig())
     pressure_scan(scan, model, "wall", np.linspace(1.0, 2.8, 10),
                   GPECConfig(wall="ideal_conformal", standoff_fraction=0.5))

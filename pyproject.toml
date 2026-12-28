@@ -35,6 +35,10 @@ dev = [
 escape = [
     "escape[eped1]",
 ]
+# TokaMaker of GPEC_TokaMaker_example.py; not installed by default: uv sync --group tokamaker
+tokamaker = [
+    "openfusiontoolkit==26.9",
+]
 
 [tool.uv]
 default-groups = ["dev", "escape"]

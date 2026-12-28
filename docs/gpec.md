@@ -42,15 +42,15 @@ equilibrium: the resolution of the limit is the spacing of the scan.
 
 ## Radial domain and settings
 
-The defaults of `GPECConfig` are the baseline settings of the DIII-D scans of PR #5: Forward
-integration, adaptive radial grid with `psi_accuracy=1e-3`, `mtheta=514`, eight extra poloidal
+The defaults of `GPECConfig` are the baseline settings of the DIII-D scans of PR #5, with Riccati
+integration and `singfac_min=1e-4` (the riccati preset of PR #5): adaptive radial grid with `psi_accuracy=1e-3`, `mtheta=514`, eight extra poloidal
 harmonics on each side, `psilow=1e-4`, `qlow=1.02`. Fixed values: `psihigh=0.995`, and the domain
 ends before the last rational surface near the edge (`rational_offset_fraction=0.2`). Thus the
 inner core (where q < `qlow`, if q0 < `qlow`) and the edge outside `psi_N_end` (about 0.983 for the
 DIII-D cases) are not solved and are not shown to be stable. `psi_N_start` and `psi_N_end` of the
 result give the solved domain.
 
-The `GPECConfig` docstring gives three finer settings (fine, core, riccati) to check that a limit
+The `GPECConfig` docstring gives two finer settings (fine, core) to check that a limit
 does not depend on the resolution.
 
 ## Wall model
@@ -68,21 +68,24 @@ GPEC `v2.0.1-137-gd2b960296`, Julia 1.11.9, n = 1, default settings, no wall unl
 |---|---|---|---|
 | NSFsim DIII-D family (`examples/DIIID/`) | 2.2558 | 2.2407 – 2.2970 | 2.2558 (PR #5, GPEC `f3dac441`) |
 | TokaMaker 147131 family (`examples/DIIID/`) | 2.3253 | 2.3129 – 2.4922 | 2.3253 (PR #5) |
-| TokaMaker 147131, `GPEC_TokaMaker_example.py`, no wall | 2.3063 | 2.1311 – 2.3108 | 2.34 (PR #2 notebook) |
-| same, ideal conformal wall, standoff 0.5 | 3.1872 | 2.8460 – 3.4666 | 3.45 (PR #2 notebook) |
+| TokaMaker 147131, `GPEC_TokaMaker_example.py`, no wall | 2.3253 | 2.3129 – 2.4922 | 2.34 (PR #2 notebook) |
+| same, ideal conformal wall, standoff 0.5 | 3.6102 | 3.4696 – 3.7783 | 3.45 (PR #2 notebook) |
 
-- With the fine, core and riccati settings, the two family limits change by less than 0.1 %
+- With the fine and core settings, the two family limits change by less than 0.1 %
   (`GPEC_DIIID_resolution_check_example.py`).
-- The two TokaMaker families are the same pressure scan of the same reconstruction, made with
-  different TokaMaker versions (26.6.dev26 for the prepared g-files, 26.9 in the example). The
-  version moves the no-wall limit by 0.8 %. The PR #2 notebook used GPEC `4f54bd2e9`, Riccati
-  integration and a fixed radial grid of 257 points, so it is not an exact reference.
-- In the wall scan of the example, TokaMaker 26.9 does not converge at the pressure fractions 1.4,
-  2.0 and 2.6, and the example skips them. Thus the wall bracket is wide (fractions 1.8 – 2.2), and
-  the interpolated limit is 7.6 % below the notebook value.
+- The example uses OpenFUSIONToolkit 26.9 from PyPI (dependency group `tokamaker`). Its no-wall
+  scan and the prepared TokaMaker family (TokaMaker 26.6.dev26) are the same pressure scan of the
+  same reconstruction, and they give the same limit. Other OpenFUSIONToolkit versions give
+  different equilibria: a build of `main` of 2026-12-26 gives 2.2923 (no wall) and 3.1738 (wall).
+  The PR #2 notebook used GPEC `4f54bd2e9`, Riccati integration and a fixed radial grid of 257
+  points, so it is not an exact reference.
+- With OpenFUSIONToolkit 26.9, all points of the two scans converge. In the wall scan, delta_W at
+  the pressure fraction 2.2 (+0.155) is larger than at 2.0 (+0.111). At 2.2 the solved domain
+  goes to psi_N 0.995 (0.985 at 2.0), and the dominant mode changes from m = 6 to m = 7. The
+  notebook gives -0.016 at 2.2, thus its wall limit is 4.4 % below the limit of the example.
 - The prepared TokaMaker g-files have FPOL in single precision. GPEC warns that this puts noise
-  on the tearing index Delta' (its effect on delta_W was not measured). TokaMaker 26.9 gives F in
-  double precision.
+  on the tearing index Delta' (its effect on delta_W was not measured). The example takes F from
+  TokaMaker in memory, in double precision.
 
 ## Not in this interface
 

@@ -1,9 +1,9 @@
 """Check the beta limits of the prepared DIII-D scans against finer GPEC settings (ideal MHD, n = 1, no wall).
 
 The script runs the scans of GPEC_DIIID_beta_scan_example.py again to find
-the bracket of each family. Then it runs the two bracket points with three
-finer settings (fine, core, riccati; see the GPECConfig docstring) and gets
-one beta limit from each. If the spread of the four limits is less than
+the bracket of each family. Then it runs the two bracket points with two
+finer settings (fine, core; see the GPECConfig docstring) and gets
+one beta limit from each. If the spread of the three limits is less than
 1 % of the baseline limit, the limit does not depend on the resolution.
 No file is written. The run takes about 10 minutes.
 
@@ -20,11 +20,9 @@ SPREAD_TOLERANCE = 0.01  # relative spread of the limits that passes the check
 
 
 def check_configs():
-    """The fine, core and riccati settings of the GPECConfig docstring."""
+    """The fine and core settings of the GPECConfig docstring."""
     fine = dataclasses.replace(GPECConfig(), psi_accuracy=2.5e-4, mtheta=1028, delta_mlow=12, delta_mhigh=12)
-    return {"fine": fine,
-            "core": dataclasses.replace(fine, psilow=1e-5),
-            "riccati": dataclasses.replace(fine, algorithm="Riccati", singfac_min=1e-4)}
+    return {"fine": fine, "core": dataclasses.replace(fine, psilow=1e-5)}
 
 
 def resolution_check(family, points, baseline, model):
