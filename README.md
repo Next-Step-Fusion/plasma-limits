@@ -5,7 +5,8 @@ Python library for computing tokamak plasma density limits for advanced scenario
 ## Installation
 
 Requires Python ≥ 3.11. The package is `plasma_limits`, with the subpackages
-`plasma_limits.density_limit` and `plasma_limits.pedestal_prediction`. The installation below
+`plasma_limits.density_limit`, `plasma_limits.pedestal_prediction` and
+`plasma_limits.mhd_stability`. The installation below
 gives all models: the density limit, and the pedestal prediction with ESCAPE (1D model, scipy)
 and EPED1.
 
@@ -13,6 +14,14 @@ ESCAPE comes from the git submodule `dependencies/ESCAPE`. Get it first:
 
 ```bash
 git submodule update --init --recursive dependencies/ESCAPE
+```
+
+The ideal MHD stability interface (`plasma_limits.mhd_stability`) uses GPEC from
+the git submodule `dependencies/GPEC`. plasma-limits must then be an editable install, because
+it finds GPEC relative to its source files:
+
+```bash
+git submodule update --init dependencies/GPEC
 ```
 
 ### Development (this repository, with [uv](https://docs.astral.sh/uv/))
@@ -98,6 +107,8 @@ Notes:
   diagnostic PNG per iteration to the working directory. With the default `verbose=False`, nothing
   is written.
 - ESCAPE prints its progress to stdout on each iteration.
+- See [docs/escape.md](docs/escape.md) for the meaning and the limits of the result, and for
+  reference values.
 
 Examples (each saves a plot of the profiles to `outputs/` in the working directory):
 - [examples/ESCAPE_ARC_example.py](examples/ESCAPE_ARC_example.py): ARC, from the g-file and the
@@ -105,6 +116,63 @@ Examples (each saves a plot of the profiles to `outputs/` in the working directo
 - [examples/ESCAPE_CENTAUR_example.py](examples/ESCAPE_CENTAUR_example.py): CENTAUR, from an
   NSFsim history file (`examples/CENTAUR/centaur.h5`). CENTAUR has negative triangularity, for
   which ESCAPE gives unphysical results. This example only shows the data flow.
+
+### Ideal MHD stability
+
+`plasma_limits.mhd_stability.GPEC_interface` is an in-memory interface to GPEC
+(GeneralizedPerturbedEquilibrium.jl, ideal MHD). For one equilibrium and one toroidal mode
+number n, GPEC calculates the energy delta_W of the least stable free-boundary mode, without a
+wall or with an ideal wall at a constant distance from the plasma (conformal wall). GPEC runs in
+the Python process through juliacall. The interface reads and writes no files.
+
+| Name | Purpose |
+|---|---|
+| `StabilityPlasmaState` | The equilibrium: psi(R, Z) [Wb/rad], psi at axis and boundary, Ip, and F, q, pressure on a uniform psi_N grid |
+| `GPECConfig` | n, wall, and the numerical settings of GPEC |
+| `load_gpec`, `GPECModel` | Load GPEC once |
+| `run_gpec` | Run GPEC for one equilibrium; returns a `GPECResult` |
+| `GPECResult` | Verdict (`stable`, `unstable`, `inconclusive`), delta_W, beta_N, crossings of the fixed-boundary criterion, dominant poloidal mode number, numerical checks, warnings |
+| `GPECRunError` | A failed run; it keeps the GPEC warnings |
+| `beta_limit`, `BetaLimit` | The first stable-to-unstable bracket of a scan and the beta_N at delta_W = 0 in it |
+
+```python
+from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, StabilityPlasmaState, load_gpec, run_gpec
+
+model = load_gpec()                                       # load once
+state = StabilityPlasmaState(R=..., Z=..., psi=..., ...)  # see the docstring for fields and units
+result = run_gpec(state, model, GPECConfig(wall="ideal_conformal"))
+print(result.stability, result.delta_W, result.beta_N)
+```
+
+Notes:
+- Load GPEC once with `load_gpec`, and give the same `GPECModel` to each run. The load takes
+  about 1 minute, because it runs GPEC once so that Julia compiles the code.
+- The first `load_gpec()` in a virtual environment adds GPEC to the Julia project of juliapkg and
+  resolves it again. This takes about 10 minutes and needs network access. It must occur before
+  Julia starts in the process (for example, before `load_eped_model`).
+- GPEC needs Julia 1.11 or later. juliapkg selects the Julia version; with a Python whose OpenSSL
+  is older than 3.5, it uses Julia 1.11.
+- Import h5py before Julia starts (before `load_gpec` or `load_eped_model`). After Julia starts,
+  h5py cannot load its HDF5 library.
+- Julia is not safe across `fork`. For parallel runs, start the processes with `spawn`.
+- `GPECResult.provenance` gives the GPEC revision. Local changes in `dependencies/GPEC` show as
+  `-dirty`.
+- A verdict is only for its n, wall and radial domain. See [docs/gpec.md](docs/gpec.md) for the
+  meaning and the limits of the result, and for reference values.
+
+Examples (no file is written):
+- [examples/GPEC_DIIID_history_example.py](examples/GPEC_DIIID_history_example.py): DIII-D
+  states from an NSFsim history file, without and with a wall.
+- [examples/GPEC_DIIID_geqdsk_example.py](examples/GPEC_DIIID_geqdsk_example.py): the same
+  equilibria from g-files.
+- [examples/GPEC_DIIID_beta_scan_example.py](examples/GPEC_DIIID_beta_scan_example.py): the beta
+  limit of the prepared DIII-D equilibrium families in `examples/DIIID/` (NSFsim and TokaMaker).
+- [examples/GPEC_DIIID_resolution_check_example.py](examples/GPEC_DIIID_resolution_check_example.py):
+  the same limits with finer GPEC settings.
+- [examples/GPEC_TokaMaker_example.py](examples/GPEC_TokaMaker_example.py): pressure scans of
+  DIII-D 147131 with TokaMaker, without and with a wall, in memory. It needs TokaMaker
+  (OpenFUSIONToolkit 26.9), which is in the optional dependency group `tokamaker`:
+  `uv sync --group tokamaker`. An OpenFUSIONToolkit on `PYTHONPATH` comes before it.
 
 ### References
 

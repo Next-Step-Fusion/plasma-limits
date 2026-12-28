@@ -616,6 +616,25 @@ wheels = [
 ]
 
 [[package]]
+name = "openfusiontoolkit"
+version = "26.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "h5py" },
+    { name = "matplotlib" },
+    { name = "netcdf4" },
+    { name = "numpy" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/00/a4/df08bfc1c8b990d7e25013045671f7c20cabd598368c4974225b636333c0/openfusiontoolkit-26.9-py3-none-macosx_14_0_arm64.whl", hash = "sha256:c29fda2ade5ed175299d730aef103de656ed6e348d25004d31d8b56587fc2695", size = 25791802, upload-time = "2026-09-08T17:51:53.169Z" },
+    { url = "https://files.pythonhosted.org/packages/df/9d/61c632802dfadf13791b3d306f11a3d75dcda90939d8a46edfd4b267797d/openfusiontoolkit-26.9-py3-none-macosx_15_0_x86_64.whl", hash = "sha256:e69cb9aeb21f15f0a625d48bf53a1de4e951d2dcf12091247c0587a46d3114f6", size = 27472226, upload-time = "2026-09-08T17:51:56.454Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/6a/aa70a2ce2662d4038af1e7cd31243d0b706c4d03735c58a8cf9521d59f51/openfusiontoolkit-26.9-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:42f8a15b6afff23755881713b2194932e53718d138a09b46d3fc6be0805378f3", size = 15803739, upload-time = "2026-09-08T17:51:59.575Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/4c/ae11bdb7b61ec778839b55d5b580689a710d1d53aa0c03325529223261ce/openfusiontoolkit-26.9-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:a3c7a588052298e353f386121192e8db5f4bfa2d0db6e0142f89c80a35979463", size = 20174510, upload-time = "2026-09-08T17:52:02.628Z" },
+]
+
+[[package]]
 name = "packaging"
 version = "26.2"
 source = { registry = "https://pypi.org/simple" }
@@ -799,6 +818,9 @@ dev = [
 escape = [
     { name = "escape", extra = ["eped1"] },
 ]
+tokamaker = [
+    { name = "openfusiontoolkit" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -816,6 +838,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 escape = [{ name = "escape", extras = ["eped1"], editable = "dependencies/ESCAPE" }]
+tokamaker = [{ name = "openfusiontoolkit", specifier = "==26.9" }]
 
 [[package]]
 name = "pluggy"

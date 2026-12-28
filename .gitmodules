@@ -2,3 +2,6 @@
 	path = dependencies/ESCAPE
 	url = https://github.com/jlabbate15/ESCAPE.git
 	ignore = untracked
+[submodule "dependencies/GPEC"]
+	path = dependencies/GPEC
+	url = https://github.com/OpenFUSIONToolkit/GPEC.git

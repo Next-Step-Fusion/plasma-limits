@@ -9,13 +9,16 @@ The files in tests/data/ load with numpy alone:
 import importlib.util
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
+import h5py  # noqa: F401  # h5py can't load its HDF5 library after Julia has loaded its own libcurl
 import numpy as np
 import pytest
 
 from plasma_limits.pedestal_prediction.ESCAPE_interface import PedestalPlasmaState
 
 TESTS_DIR = Path(__file__).parent
+EXAMPLES_DIR = TESTS_DIR.parent / "examples"
 REF_DIR = TESTS_DIR / "data"
 
 # IterationRecord field -> key of the dict that ESCAPE_solve gives to on_iteration
@@ -32,9 +35,9 @@ def _load_npy_dict(path):
     return np.load(path, allow_pickle=True).item()
 
 
-def _load_tests_module(name):
-    """A module of tests/ loaded by file path (tests/ is not a package)."""
-    spec = importlib.util.spec_from_file_location(name, TESTS_DIR / f"{name}.py")
+def _load_module(name, directory=TESTS_DIR):
+    """A module loaded by file path (tests/ and examples/ are not packages)."""
+    spec = importlib.util.spec_from_file_location(name, directory / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -87,13 +90,28 @@ def diff():
 @pytest.fixture(scope="session")
 def driver():
     """tests/arc_integration_driver.py (imports ESCAPE)."""
-    return _load_tests_module("arc_integration_driver")
+    return _load_module("arc_integration_driver")
 
 
 @pytest.fixture(scope="session")
 def arc_integration():
     """tests/test_arc_integration.py, for its Firedrake runner."""
-    return _load_tests_module("test_arc_integration")
+    return _load_module("test_arc_integration")
+
+
+@pytest.fixture(scope="session")
+def gpec_readers():
+    """history_state and geqdsk_state of the GPEC DIII-D examples."""
+    history = _load_module("GPEC_DIIID_history_example", EXAMPLES_DIR)
+    geqdsk = _load_module("GPEC_DIIID_geqdsk_example", EXAMPLES_DIR)
+    return SimpleNamespace(history_state=history.history_state, geqdsk_state=geqdsk.geqdsk_state)
+
+
+@pytest.fixture(scope="session")
+def gpec_model():
+    """GPEC loaded once for the slow tests (starts Julia)."""
+    from plasma_limits.mhd_stability.GPEC_interface import load_gpec
+    return load_gpec()
 
 
 @pytest.fixture(scope="session")

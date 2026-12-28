@@ -35,6 +35,10 @@ dev = [
 escape = [
     "escape[eped1]",
 ]
+# TokaMaker of GPEC_TokaMaker_example.py; not installed by default: uv sync --group tokamaker
+tokamaker = [
+    "openfusiontoolkit==26.9",
+]
 
 [tool.uv]
 default-groups = ["dev", "escape"]
@@ -43,8 +47,8 @@ default-groups = ["dev", "escape"]
 addopts = "--import-mode=importlib --strict-markers -m 'not slow and not integration'"
 testpaths = ["tests"]
 markers = [
-    "slow: end-to-end runs with real EPED1 (starts Julia)",
-    "integration: ARC runs of ESCAPE (1D scipy and 3D Firedrake, real EPED1) against tests/data/arc_*_baseline.npy",
+    "slow: end-to-end runs with real EPED1 or GPEC (starts Julia)",
+    "integration: ARC runs of ESCAPE and GPEC runs against stored reference values",
 ]
 
 [tool.uv.sources]
