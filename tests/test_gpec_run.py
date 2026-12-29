@@ -178,7 +178,7 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W, delta
     config = GPECConfig()
     result = run_gpec(gpec_readers.history_state(HISTORY, step), gpec_model, config)
     assert result.stability == stability
-    assert result.delta_W == pytest.approx(delta_W, rel=1e-6)  # TASK.md Step 1.14
+    assert result.delta_W == pytest.approx(delta_W, rel=1e-6)
     assert result.internal_crossings == 0 and result.crossings == ()
     assert result.mode_m == 6
     assert result.delta_W_plasma + result.delta_W_vacuum == pytest.approx(result.delta_W, rel=1e-10)
@@ -187,12 +187,12 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W, delta
     assert pickle.loads(pickle.dumps(result)).to_dict() == result.to_dict()  # no Julia object is left
     assert [(s.m, s.n) for s in result.rational_surfaces] == [(2, 1), (3, 1), (4, 1), (5, 1)]
     first = result.rational_surfaces[0]
-    assert first.delta_prime == pytest.approx(delta_prime_2_1, rel=1e-4)  # TASK.md Step 2.0 note
+    assert first.delta_prime == pytest.approx(delta_prime_2_1, rel=1e-4)
     assert all(s.delta_crit is not None for s in result.rational_surfaces)
     if step == 0:
         assert first.psi_N == pytest.approx(0.62530, abs=1e-4)
         assert first.q == pytest.approx(2.0, abs=1e-3)
-        assert first.delta_prime_rs == pytest.approx(315.37, rel=1e-3)  # TASK.md Step 2.0 note
+        assert first.delta_prime_rs == pytest.approx(315.37, rel=1e-3)
         assert first.delta_crit == pytest.approx(27.664, rel=1e-3)
         assert first.delta_eff == pytest.approx(first.delta_prime_rs - first.delta_crit, rel=1e-12)
 
@@ -212,7 +212,7 @@ def test_kinetic_profiles_change_no_ideal_result(gpec_model, gpec_readers):
 @pytest.mark.slow
 def test_toroidal_delta_crit(gpec_model, gpec_readers):
     result = run_gpec(gpec_readers.history_state(HISTORY, 0), gpec_model, GPECConfig(delta_crit_model="toroidal"))
-    assert result.rational_surfaces[0].delta_crit == pytest.approx(25.842, rel=1e-3)  # TASK.md Step 2.0 note
+    assert result.rational_surfaces[0].delta_crit == pytest.approx(25.842, rel=1e-3)
 
 
 @pytest.mark.slow
@@ -244,7 +244,7 @@ def test_crossing_location(gpec_model, gpec_readers):
     state = gpec_readers.geqdsk_state(CASE_13)
     result = run_gpec(state, gpec_model)
     assert result.internal_crossings == len(result.crossings) == 1
-    assert result.crossings[0][0] == 0.970  # TASK.md Step 1.19 analysis
+    assert result.crossings[0][0] == 0.970
     assert result.stability == "unstable" and result.delta_W > 0
 
 

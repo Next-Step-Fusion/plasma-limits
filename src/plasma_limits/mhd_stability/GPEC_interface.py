@@ -450,8 +450,8 @@ class RationalSurface:
         diamagnetic and rotation effects of the layer).
     delta_prime, delta_prime_rs and delta_eff have no meaning at
     ideal-unstable points: Delta' passes through the ideal-kink pole.
-    The last three are None for a state without kinetic profiles. They are
-    also None on all surfaces when GPEC cannot compute the layer parameters
+    delta_prime_rs, delta_crit and delta_eff are None for a state without
+    kinetic profiles. They are also None on all surfaces when GPEC cannot compute the layer parameters
     (for example, it rejects the profiles); GPECResult.warnings then gives
     the reason.
     delta_prime_rs and delta_eff are also None when delta_prime is None.

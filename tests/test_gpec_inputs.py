@@ -49,7 +49,7 @@ def test_bridge_on_history_step_0(gpec_model, gpec_readers):
     diagnostics, error, warnings = _evaluate(gpec_model, _gpec_inputs(gpec_readers.history_state(HISTORY, 0)),
                                              GPECConfig())
     assert error is None, error
-    assert diagnostics.delta_W == pytest.approx(0.596212, rel=1e-5)  # TASK.md Step 1.1, IMAS dd path
+    assert diagnostics.delta_W == pytest.approx(0.596212, rel=1e-5)
     assert diagnostics.beta_N == pytest.approx(2.2407093, rel=1e-7)
     assert diagnostics.internal_crossings == 0
     assert all(np.isfinite(float(getattr(diagnostics, name))) for name in (
