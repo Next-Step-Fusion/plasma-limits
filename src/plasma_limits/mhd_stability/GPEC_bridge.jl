@@ -56,6 +56,18 @@ end
 antisymmetry(a) = norm(a - a') / max(norm(a + a'), eps())
 
 """
+One NamedTuple per rational surface of the solved domain, core to edge. delta_prime: real diagonal of
+GPEC's Δ′ matrix (ψ_N reference), or nothing when GPEC gives no matrix or its size differs from the surface list.
+"""
+function rational_surfaces(result)
+    surfaces = result.surfaces
+    dp = result.delta_prime
+    d = (dp === nothing || size(dp.matrix, 1) != length(surfaces)) ? nothing : real.(diag(dp.matrix))
+    return [(m=s.m[1], n=s.n[1], psi_N=s.psifac, q=s.q, delta_prime=d === nothing ? nothing : d[k])
+            for (k, s) in enumerate(surfaces)]
+end
+
+"""
 The diagnostics of the least stable free-boundary mode, with the names of the GPECResult fields.
 `crossing_psi`: ψ_N of the zero crossings that GPEC counted.
 """
@@ -71,6 +83,7 @@ function diagnostics(result, crossing_psi)
         beta_N=result.equil.params.betan, q0=result.equil.params.q0,
         internal_crossings=result.diagnostics === nothing ? -1 : result.diagnostics.nzero,
         crossing_psi_N=crossing_psi, crossing_q=result.equil.profiles.q_spline.(crossing_psi),
+        rational_surfaces=rational_surfaces(result),
         imag_energy_fraction=abs(imag(energy)) / max(abs(free.ep[i]) + abs(free.ev[i]), eps()),
         plasma_asymmetry=antisymmetry(free.wp), vacuum_asymmetry=antisymmetry(free.wv),
         psi_N_start=result.psilow, psi_N_end=result.psilim,

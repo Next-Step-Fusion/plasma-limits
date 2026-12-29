@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from plasma_limits.mhd_stability.GPEC_interface import (GPECConfig, GPECModel, GPECResult, GPECRunError,
-                                                         StabilityPlasmaState, _gpec_inputs, run_gpec)
+                                                         RationalSurface, StabilityPlasmaState, _gpec_inputs, run_gpec)
 
 HISTORY = Path(__file__).parent / "data" / "gpec" / "simulation_history.h5"
 CASE_13 = Path(__file__).parents[1] / "examples" / "DIIID" / "inputs" / "nsfsim" / "case_13" / "equilibrium.geqdsk"
@@ -20,10 +20,19 @@ DIAGNOSTICS = dict(delta_W=0.5, delta_W_imag=1e-12, delta_W_plasma=-1.5, delta_W
                    poloidal_modes=35)
 
 
-def answer(warnings=(), crossing_psi_N=(), crossing_q=(), **changes):
+def surface(m, psi_N, delta_prime):
+    """One entry of diagnostics.rational_surfaces, with numpy types."""
+    return SimpleNamespace(m=np.int64(m), n=np.int64(1), psi_N=np.float64(psi_N), q=np.float64(m),
+                           delta_prime=None if delta_prime is None else np.float64(delta_prime))
+
+
+SURFACES = (surface(2, 0.625, 358.8), surface(3, 0.82, None))
+
+
+def answer(warnings=(), crossing_psi_N=(), crossing_q=(), rational_surfaces=SURFACES, **changes):
     """The (diagnostics, error, warnings) of a successful bridge call."""
     return SimpleNamespace(**{**DIAGNOSTICS, **changes}, crossing_psi_N=list(crossing_psi_N),
-                           crossing_q=list(crossing_q)), None, list(warnings)
+                           crossing_q=list(crossing_q), rational_surfaces=list(rational_surfaces)), None, list(warnings)
 
 
 class StubBridge:
@@ -108,6 +117,23 @@ def test_crossings(state):
     assert result.stability == "unstable"
 
 
+def test_rational_surfaces(state):
+    result = run_gpec(state, stub_model(answer()))
+    assert result.rational_surfaces == (RationalSurface(m=2, n=1, psi_N=0.625, q=2.0, delta_prime=358.8),
+                                        RationalSurface(m=3, n=1, psi_N=0.82, q=3.0, delta_prime=None))
+    first, second = result.rational_surfaces
+    assert [type(value) for value in dataclasses.astuple(first)] == [int, int, float, float, float]
+    assert second.delta_prime is None
+
+
+@pytest.mark.parametrize("surfaces", [(), (surface(2, 0.625, None), surface(3, 0.82, None))],
+                         ids=["no_surface", "no_delta_prime_matrix"])
+def test_rational_surfaces_without_delta_prime(state, surfaces):
+    result = run_gpec(state, stub_model(answer(rational_surfaces=surfaces)))
+    assert [s.m for s in result.rational_surfaces] == [s.m for s in surfaces]
+    assert all(s.delta_prime is None for s in result.rational_surfaces)
+
+
 def test_julia_error_raises_run_error_with_warnings(state):
     model = stub_model((None, "DimensionMismatch: vectors must have same lengths", ["w1"]))
     with pytest.raises(GPECRunError, match="DimensionMismatch") as info:
@@ -116,8 +142,9 @@ def test_julia_error_raises_run_error_with_warnings(state):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("step, stability, delta_W", [(0, "stable", 0.5962116), (1, "unstable", -1.6235375)])
-def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W):
+@pytest.mark.parametrize("step, stability, delta_W, delta_prime_2_1", [(0, "stable", 0.5962116, 358.793),
+                                                                      (1, "unstable", -1.6235375, -209.735)])
+def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W, delta_prime_2_1):
     config = GPECConfig()
     result = run_gpec(gpec_readers.history_state(HISTORY, step), gpec_model, config)
     assert result.stability == stability
@@ -128,6 +155,19 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W):
     assert result.provenance == gpec_model.provenance
     assert dataclasses.asdict(result.config) == dataclasses.asdict(config)
     assert pickle.loads(pickle.dumps(result)).to_dict() == result.to_dict()  # no Julia object is left
+    assert [(s.m, s.n) for s in result.rational_surfaces] == [(2, 1), (3, 1), (4, 1), (5, 1)]
+    first = result.rational_surfaces[0]
+    assert first.delta_prime == pytest.approx(delta_prime_2_1, rel=1e-4)  # TASK.md Step 2.0 note
+    if step == 0:
+        assert first.psi_N == pytest.approx(0.62530, abs=1e-4)
+        assert first.q == pytest.approx(2.0, abs=1e-3)
+
+
+@pytest.mark.slow
+def test_forward_gives_no_delta_prime(gpec_model, gpec_readers):
+    result = run_gpec(gpec_readers.history_state(HISTORY, 0), gpec_model, GPECConfig(algorithm="Forward"))
+    assert [(s.m, s.n) for s in result.rational_surfaces] == [(2, 1), (3, 1), (4, 1), (5, 1)]
+    assert all(s.delta_prime is None for s in result.rational_surfaces)
 
 
 @pytest.mark.slow

@@ -10,6 +10,7 @@ from plasma_limits.mhd_stability.GPEC_interface import StabilityPlasmaState
 
 FIELDS = {"R", "Z", "psi", "psi_axis", "psi_boundary", "Ip", "F", "q", "pressure"}
 ARRAYS = {"R", "Z", "psi", "F", "q", "pressure"}
+KINETIC = {"psi_N_kinetic", "ne", "Te", "Ti", "omega_E", "Z_eff"}
 
 
 @pytest.fixture
@@ -25,11 +26,46 @@ def inputs():
                 F=np.full(6, 5.0), q=np.linspace(1.0, 4.0, 6), pressure=np.linspace(1e5, 0.0, 6))
 
 
-def test_fields_have_no_defaults():
+@pytest.fixture
+def kinetics():
+    """Kinetic keyword arguments on a non-uniform 6-point grid."""
+    x = np.array([0.0, 0.1, 0.3, 0.6, 0.9, 1.0])
+    return dict(psi_N_kinetic=x, ne=5e19 * (1.1 - x), Te=3.0 * (1.1 - x), Ti=2.0 * (1.1 - x),
+                omega_E=1e4 * (1.0 - x), Z_eff=np.full(6, 1.5))
+
+
+def test_only_kinetic_fields_have_defaults():
     fields = {f.name: f for f in dataclasses.fields(StabilityPlasmaState)}
-    assert set(fields) == FIELDS
-    for f in fields.values():
-        assert f.default is dataclasses.MISSING, f.name
+    assert set(fields) == FIELDS | KINETIC
+    for name in FIELDS:
+        assert fields[name].default is dataclasses.MISSING, name
+    for name in KINETIC:
+        assert fields[name].default is None, name
+
+
+def test_ideal_state_has_no_kinetics(inputs):
+    state = StabilityPlasmaState(**inputs)
+    for name in KINETIC:
+        assert getattr(state, name) is None, name
+
+
+def test_kinetic_arrays_are_read_only_copies(inputs, kinetics):
+    state = StabilityPlasmaState(**inputs, **dict(kinetics, Z_eff=[1, 1, 2, 2, 2, 2]))
+    for name in KINETIC:
+        arr = getattr(state, name)
+        assert arr.dtype == np.float64, name
+        assert not arr.flags.writeable, name
+        if name != "Z_eff":  # Z_eff is given as a list
+            assert not np.shares_memory(arr, kinetics[name]), name
+
+
+@pytest.mark.parametrize("missing", [["ne"], ["psi_N_kinetic"], sorted(KINETIC - {"Z_eff"})],
+                         ids=["ne", "grid", "all_but_Z_eff"])
+def test_partial_kinetics_raise(inputs, kinetics, missing):
+    given = {name: value for name, value in kinetics.items() if name not in missing}
+    with pytest.raises(ValueError, match="give all kinetic profiles or none, missing: ") as error:
+        StabilityPlasmaState(**inputs, **given)
+    assert set(str(error.value).split("missing: ")[1].split(", ")) == set(missing)
 
 
 def test_positional_arguments_rejected(inputs):
@@ -72,13 +108,16 @@ def test_caller_arrays_are_copied(inputs):
 
 @pytest.mark.parametrize("copier", [lambda obj: pickle.loads(pickle.dumps(obj)), copy.deepcopy],
                          ids=["pickle", "deepcopy"])
-def test_copies_are_equal_and_read_only(inputs, copier):
-    state = StabilityPlasmaState(**inputs)
+@pytest.mark.parametrize("with_kinetics", [False, True], ids=["ideal", "kinetic"])
+def test_copies_are_equal_and_read_only(inputs, kinetics, copier, with_kinetics):
+    state = StabilityPlasmaState(**inputs, **(kinetics if with_kinetics else {}))
     copied = copier(state)
     assert type(copied) is StabilityPlasmaState
-    for name in FIELDS:
+    for name in FIELDS | KINETIC:
         np.testing.assert_array_equal(getattr(copied, name), getattr(state, name), err_msg=name)
-    for name in ARRAYS:
+    if not with_kinetics:
+        assert all(getattr(copied, name) is None for name in KINETIC)
+    for name in ARRAYS | (KINETIC if with_kinetics else set()):
         assert not getattr(copied, name).flags.writeable, name
         assert not np.shares_memory(getattr(copied, name), getattr(state, name)), name
 
@@ -130,6 +169,47 @@ def test_valid_input_passes(inputs):
     StabilityPlasmaState(**inputs)
     StabilityPlasmaState(**{**inputs, "F": -inputs["F"], "Ip": -1e6, "psi_axis": 1.0, "psi_boundary": 0.0})
     StabilityPlasmaState(**{**inputs, "q": -inputs["q"], "pressure": -inputs["pressure"]})
+
+
+def _at(name, index, value):
+    def change(kinetics):
+        arr = kinetics[name].copy()
+        arr[index] = value
+        return {name: arr}
+    return change
+
+
+INVALID_KINETIC = {
+    "grid_2d": (lambda k: {"psi_N_kinetic": k["psi_N_kinetic"].reshape(2, 3)}, "psi_N_kinetic must be a 1D array"),
+    "grid_three_points": (lambda k: {name: value[[0, 2, 5]] for name, value in k.items()}, "at least 4 points"),
+    "grid_repeated_point": (_at("psi_N_kinetic", 2, 0.1), "psi_N_kinetic must increase strictly"),
+    "grid_start": (_at("psi_N_kinetic", 0, 0.01), "psi_N_kinetic must go from 0 to 1"),
+    "grid_end": (_at("psi_N_kinetic", -1, 0.99), "psi_N_kinetic must go from 0 to 1"),
+    "grid_start_below": (_at("psi_N_kinetic", 0, -0.01), "psi_N_kinetic must go from 0 to 1"),
+    "grid_end_above": (_at("psi_N_kinetic", -1, 1.01), "psi_N_kinetic must go from 0 to 1"),
+    "grid_end_off_tolerance": (_at("psi_N_kinetic", -1, 1.0 - 2e-6), "psi_N_kinetic must go from 0 to 1"),
+    "ne_length": (lambda k: {"ne": k["ne"][:5]}, "ne must have the shape of psi_N_kinetic"),
+    "Z_eff_scalar": (_set(Z_eff=1.5), "Z_eff must have the shape of psi_N_kinetic"),
+    "omega_E_nan": (_at("omega_E", 1, np.nan), "omega_E must be finite"),
+    "ne_zero": (_at("ne", -1, 0.0), "ne must be positive"),
+    "Te_negative": (_at("Te", 3, -1.0), "Te must be positive"),
+    "Ti_zero": (_at("Ti", 0, 0.0), "Ti must be positive"),
+    "Z_eff_below_one": (_at("Z_eff", 2, 0.9), "Z_eff must be at least 1"),
+}
+
+
+@pytest.mark.parametrize("change, match", INVALID_KINETIC.values(), ids=INVALID_KINETIC.keys())
+def test_invalid_kinetics_raise(inputs, kinetics, change, match):
+    with pytest.raises(ValueError, match=match):
+        StabilityPlasmaState(**inputs, **{**kinetics, **change(kinetics)})
+
+
+def test_valid_kinetics_pass(inputs, kinetics):
+    StabilityPlasmaState(**inputs, **kinetics)
+    StabilityPlasmaState(**inputs, **{**kinetics, "omega_E": np.zeros(6), "Z_eff": np.ones(6)})
+    StabilityPlasmaState(**inputs, **{**kinetics, "omega_E": -kinetics["omega_E"]})
+    # The end is within the tolerance.
+    StabilityPlasmaState(**inputs, **{**kinetics, "psi_N_kinetic": kinetics["psi_N_kinetic"] * (1.0 - 6e-8)})
 
 
 def test_float32_grid_passes(inputs):

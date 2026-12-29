@@ -21,10 +21,10 @@ from pathlib import Path
 
 import numpy as np
 
-from plasma_limits._common import _check_uniform_grid, _field_values, _rebuild
+from plasma_limits._common import _GRID_ATOL, _check_uniform_grid, _field_values, _rebuild
 
-__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECModel", "load_gpec", "run_gpec", "GPECResult", "GPECRunError",
-           "BetaLimit", "beta_limit"]
+__all__ = ["StabilityPlasmaState", "GPECConfig", "GPECModel", "load_gpec", "run_gpec", "GPECResult", "RationalSurface",
+           "GPECRunError", "BetaLimit", "beta_limit"]
 
 
 def _gpec_root():
@@ -37,6 +37,8 @@ GPEC_ROOT = _gpec_root()
 
 _ARRAY_FIELDS = ("R", "Z", "psi", "F", "q", "pressure")
 _SCALAR_FIELDS = ("psi_axis", "psi_boundary", "Ip")
+_KINETIC_PROFILES = ("ne", "Te", "Ti", "omega_E", "Z_eff")
+_KINETIC_FIELDS = ("psi_N_kinetic",) + _KINETIC_PROFILES  # All arrays, all optional.
 _MIN_POINTS = 4  # GPEC fits cubic splines to the grids and the profiles.
 _MIN_PSI_SPAN = 1e-10  # GPEC's IMAS reader stops on a smaller |psi_boundary - psi_axis|.
 
@@ -48,8 +50,8 @@ class StabilityPlasmaState:
     The user fills in every field directly. The user is responsible for
     correct data and units. The state keeps float64, read-only copies of all
     arrays, so a later change to the caller's arrays has no effect on it.
-    The names and units are those of PedestalPlasmaState, so the same arrays
-    fill both states. The constructor raises ValueError on shapes, grids and
+    The equilibrium fields have the names and units of PedestalPlasmaState,
+    so the same arrays fill both states. The constructor raises ValueError on shapes, grids and
     values that make GPEC crash or misread the input.
 
     Equilibrium grid:
@@ -63,6 +65,15 @@ class StabilityPlasmaState:
         F: R*B_phi [T m].
         q: safety factor.
         pressure: plasma pressure [Pa].
+    Kinetic profiles (optional, for the tearing threshold):
+        run_gpec does not use them. Give all of them or none. GPEC uses psi_N
+        as their radial coordinate.
+        psi_N_kinetic (n,): their psi_N grid. It increases strictly from 0
+            to 1, with at least 4 points. It can be non-uniform.
+        ne (n,): electron density [m^-3].
+        Te, Ti (n,): electron and ion temperature [keV].
+        omega_E (n,): E x B rotation frequency per unit n [rad/s], sign kept.
+        Z_eff (n,): effective charge (a profile; a scalar in PedestalPlasmaState).
     """
 
     R: np.ndarray
@@ -77,8 +88,17 @@ class StabilityPlasmaState:
     q: np.ndarray
     pressure: np.ndarray
 
+    psi_N_kinetic: np.ndarray | None = None
+    ne: np.ndarray | None = None
+    Te: np.ndarray | None = None
+    Ti: np.ndarray | None = None
+    omega_E: np.ndarray | None = None
+    Z_eff: np.ndarray | None = None
+
     def __post_init__(self):
-        for name in _ARRAY_FIELDS:
+        for name in _ARRAY_FIELDS + _KINETIC_FIELDS:
+            if name in _KINETIC_FIELDS and getattr(self, name) is None:
+                continue
             arr = np.array(getattr(self, name), dtype=np.float64)
             arr.flags.writeable = False
             object.__setattr__(self, name, arr)
@@ -92,9 +112,13 @@ class StabilityPlasmaState:
     def _validate(self):
         """Raise ValueError on inputs that make GPEC crash or misread them without an error.
 
-        Units and physical values are not checked.
+        Units are not checked. Of the physical values, only the kinetic profiles are checked.
         """
-        for name in _ARRAY_FIELDS + _SCALAR_FIELDS:
+        missing = [name for name in _KINETIC_FIELDS if getattr(self, name) is None]
+        if 0 < len(missing) < len(_KINETIC_FIELDS):
+            raise ValueError(f"give all kinetic profiles or none, missing: {', '.join(missing)}")
+        kinetic = () if missing else _KINETIC_FIELDS
+        for name in _ARRAY_FIELDS + _SCALAR_FIELDS + kinetic:
             if not np.all(np.isfinite(getattr(self, name))):
                 raise ValueError(f"{name} must be finite")
         for name in ("R", "Z"):
@@ -118,6 +142,28 @@ class StabilityPlasmaState:
         span = abs(self.psi_boundary - self.psi_axis)
         if span < _MIN_PSI_SPAN:
             raise ValueError(f"|psi_boundary - psi_axis| must be at least {_MIN_PSI_SPAN} Wb/rad, got {span!r}")
+        if kinetic:
+            self._validate_kinetics()
+
+    def _validate_kinetics(self):
+        x = self.psi_N_kinetic
+        if x.ndim != 1 or len(x) < _MIN_POINTS:
+            raise ValueError(f"psi_N_kinetic must be a 1D array with at least {_MIN_POINTS} points, "
+                             f"got shape {x.shape}")
+        if not np.all(np.diff(x) > 0):
+            raise ValueError("psi_N_kinetic must increase strictly")
+        # The tolerance accepts ends with float32 rounding.
+        if abs(x[0]) > _GRID_ATOL or abs(x[-1] - 1.0) > _GRID_ATOL:
+            raise ValueError(f"psi_N_kinetic must go from 0 to 1, got {float(x[0])!r} to {float(x[-1])!r}")
+        for name in _KINETIC_PROFILES:
+            if getattr(self, name).shape != x.shape:
+                raise ValueError(f"{name} must have the shape of psi_N_kinetic {x.shape}, "
+                                 f"got {getattr(self, name).shape}")
+        for name in ("ne", "Te", "Ti"):
+            if np.any(getattr(self, name) <= 0.0):
+                raise ValueError(f"{name} must be positive")
+        if np.any(self.Z_eff < 1.0):
+            raise ValueError("Z_eff must be at least 1")
 
 
 def _gpec_inputs(state):
@@ -134,6 +180,7 @@ def _gpec_inputs(state):
 
 _WALLS = ("none", "ideal_conformal")
 _ALGORITHMS = ("Forward", "Riccati")
+_DELTA_CRIT_MODELS = ("fitzpatrick", "toroidal")
 _PSIHIGH = 0.995  # Outer end of the GPEC radial domain [psi_N].
 
 # Fixed GPEC settings. imas_cocos=2: psi goes to GPEC in Wb/rad, without a 2*pi factor.
@@ -168,6 +215,11 @@ class GPECConfig:
         singfac_min: distance |m - nq| at which the integration crosses a
             rational surface.
         algorithm: 'Forward' or 'Riccati' integration.
+    Tearing threshold (run_gpec does not use them):
+        ion_mass: main-ion mass in proton masses.
+        chi_perp: perpendicular heat and toroidal momentum diffusivity
+            [m^2/s], one value for all surfaces.
+        delta_crit_model: 'fitzpatrick' or 'toroidal' model of Delta_crit.
 
     The defaults are the baseline settings of the DIII-D scans. Their
     numerical checks change these fields (core includes fine):
@@ -192,12 +244,17 @@ class GPECConfig:
     singfac_min: float = 1e-4
     algorithm: str = "Riccati"
 
+    ion_mass: float = 2.0
+    chi_perp: float = 1.0
+    delta_crit_model: str = "fitzpatrick"
+
     def __post_init__(self):
         for name in ("n", "mtheta", "delta_mlow", "delta_mhigh"):
             value = getattr(self, name)
             if not isinstance(value, Integral) or isinstance(value, bool):
                 raise TypeError(f"{name} must be an int, got {type(value).__name__}")
-        for name in ("standoff_fraction", "qlow", "psilow", "psi_accuracy", "singfac_min"):
+        for name in ("standoff_fraction", "qlow", "psilow", "psi_accuracy", "singfac_min", "ion_mass",
+                     "chi_perp"):
             value = getattr(self, name)
             if not isinstance(value, Real) or isinstance(value, bool):
                 raise TypeError(f"{name} must be a float, got {type(value).__name__}")
@@ -227,6 +284,11 @@ class GPECConfig:
             raise ValueError(f"singfac_min must be positive, got {self.singfac_min!r}")
         if self.algorithm not in _ALGORITHMS:
             raise ValueError(f"algorithm must be one of {_ALGORITHMS}, got {self.algorithm!r}")
+        for name in ("ion_mass", "chi_perp"):
+            if getattr(self, name) <= 0.0:
+                raise ValueError(f"{name} must be positive, got {getattr(self, name)!r}")
+        if self.delta_crit_model not in _DELTA_CRIT_MODELS:
+            raise ValueError(f"delta_crit_model must be one of {_DELTA_CRIT_MODELS}, got {self.delta_crit_model!r}")
 
     def _equilibrium_keywords(self):
         """Keywords of GPEC's PlasmaEquilibrium(dd; ...)."""
@@ -240,6 +302,14 @@ class GPECConfig:
     def _integrator_keywords(self):
         """Keywords of GPEC's Forward(; ...) or Riccati(; ...), as algorithm selects."""
         return dict(_INTEGRATOR_FIXED[self.algorithm])
+
+    def _slayer_keywords(self):
+        """Keywords of GPEC's InnerLayer.SLAYER.build_slayer_inputs, without zeff (from the state).
+
+        dc_type is a str; GPEC takes a Julia Symbol.
+        """
+        return {"mu_i": self.ion_mass, "chi_perp_e": self.chi_perp, "chi_perp_i": self.chi_perp,
+                "chi_tor": self.chi_perp, "dc_type": self.delta_crit_model}
 
 
 _GPEC_PACKAGE = "GeneralizedPerturbedEquilibrium"
@@ -336,6 +406,27 @@ def _classify(*, delta_W, delta_W_imag, beta_N, imag_energy_fraction, plasma_asy
     return "stable"
 
 
+@dataclass(frozen=True, kw_only=True)
+class RationalSurface:
+    """One rational surface q = m/n of the solved domain.
+
+    m, n: poloidal and toroidal mode number.
+    psi_N, q: place of the surface and q there.
+    delta_prime: tearing stability index Delta' (real part of the diagonal of
+        GPEC's Delta' matrix), referenced to psi_N (GPEC's normalization).
+        Positive drives tearing. None when GPEC gives no Delta' matrix (for
+        example with algorithm 'Forward') or a matrix that does not match the
+        surface list. It has no meaning at ideal-unstable
+        points: it passes through the ideal-kink pole.
+    """
+
+    m: int
+    n: int
+    psi_N: float
+    q: float
+    delta_prime: float | None
+
+
 @dataclass(frozen=True, eq=False, kw_only=True)
 class GPECResult:
     """The result of one GPEC run, for the toroidal mode number and wall of its config.
@@ -354,6 +445,8 @@ class GPECResult:
         criterion; -1 if GPEC gave no count.
     crossings: (psi_N, q) of each counted crossing; GPEC gives psi_N to 3
         decimals.
+    rational_surfaces: a RationalSurface for each rational surface of the
+        solved domain, core to edge.
     Numerical checks (the verdict is inconclusive at 1e-3 or more):
         imag_energy_fraction: |imaginary part| of the energy over |plasma
             energy| + |vacuum energy|.
@@ -377,6 +470,7 @@ class GPECResult:
     q0: float
     internal_crossings: int
     crossings: tuple
+    rational_surfaces: tuple
     imag_energy_fraction: float
     plasma_asymmetry: float
     vacuum_asymmetry: float
@@ -392,6 +486,7 @@ class GPECResult:
         if self.stability not in _STABILITIES:
             raise ValueError(f"stability must be one of {_STABILITIES}, got {self.stability!r}")
         object.__setattr__(self, "crossings", tuple(tuple(crossing) for crossing in self.crossings))
+        object.__setattr__(self, "rational_surfaces", tuple(self.rational_surfaces))
         object.__setattr__(self, "warnings", tuple(self.warnings))
         object.__setattr__(self, "provenance", dict(self.provenance))
 
@@ -448,6 +543,10 @@ def run_gpec(state, model, config=GPECConfig()):
     values.update({name: int(getattr(diagnostics, name)) for name in _INT_DIAGNOSTICS})
     values["crossings"] = tuple((float(psi_N), float(q))
                                 for psi_N, q in zip(diagnostics.crossing_psi_N, diagnostics.crossing_q))
+    values["rational_surfaces"] = tuple(
+        RationalSurface(m=int(s.m), n=int(s.n), psi_N=float(s.psi_N), q=float(s.q),
+                        delta_prime=None if s.delta_prime is None else float(s.delta_prime))
+        for s in diagnostics.rational_surfaces)
     stability = _classify(**{name: values[name] for name in (
         "delta_W", "delta_W_imag", "beta_N", "imag_energy_fraction", "plasma_asymmetry", "vacuum_asymmetry",
         "internal_crossings")})

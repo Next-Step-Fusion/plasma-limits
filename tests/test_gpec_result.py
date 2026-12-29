@@ -5,7 +5,7 @@ import pickle
 
 import pytest
 
-from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, GPECResult, GPECRunError, _classify
+from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, GPECResult, GPECRunError, RationalSurface, _classify
 
 # Check values of a clean, stable run (case_08 of Step 1.1).
 STABLE = dict(delta_W=0.596, delta_W_imag=-1e-13, beta_N=2.24, imag_energy_fraction=1e-13,
@@ -40,6 +40,7 @@ def test_classify(change, expected):
 def _result(**changes):
     values = dict(stability="stable", delta_W=0.596, delta_W_imag=-1e-13, delta_W_plasma=-1.2, delta_W_vacuum=1.796,
                   mode_m=5, mode_m_share=0.87, beta_N=2.24, q0=1.037, internal_crossings=0, crossings=[],
+                  rational_surfaces=[RationalSurface(m=2, n=1, psi_N=0.625, q=2.0, delta_prime=358.8)],
                   imag_energy_fraction=1e-13, plasma_asymmetry=1e-12, vacuum_asymmetry=0.0,
                   psi_N_start=1e-4, psi_N_end=0.983, radial_nodes=400, poloidal_modes=35,
                   warnings=["edge q is high"], provenance={"gpec_rev": "d2b9602"}, config=GPECConfig())
@@ -59,6 +60,10 @@ def test_result_crossings_are_tuples():
     assert _result(crossings=[[0.97, 4.71]]).crossings == ((0.97, 4.71),)
 
 
+def test_result_rational_surfaces_are_a_tuple():
+    assert type(_result().rational_surfaces) is tuple
+
+
 def test_result_rejects_unknown_stability():
     with pytest.raises(ValueError, match="stability must be one of"):
         _result(stability="marginal")
@@ -76,12 +81,14 @@ def test_to_dict():
     assert d["delta_W"] == 0.596
     assert d["config"] == dataclasses.asdict(GPECConfig())
     assert d["warnings"] == ("edge q is high",)
+    assert d["rational_surfaces"] == ({"m": 2, "n": 1, "psi_N": 0.625, "q": 2.0, "delta_prime": 358.8},)
 
 
 def test_result_pickles():
     result = _result()
     copied = pickle.loads(pickle.dumps(result))
     assert copied.to_dict() == result.to_dict()
+    assert copied.rational_surfaces == result.rational_surfaces
 
 
 def test_run_error_keeps_message_and_warnings():
