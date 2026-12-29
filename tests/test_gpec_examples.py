@@ -73,4 +73,10 @@ def test_tokamaker_example(tmp_path):
     # OpenFUSIONToolkit 26.9 (PyPI), GPEC d2b9602; the PR #2 notebook gave 2.34 and 3.45
     assert limits == {"no wall": (pytest.approx(2.3253, rel=1e-3), "1.46", "1.57"),
                       "wall": (pytest.approx(3.6102, rel=1e-3), "2.20", "2.40")}
+    tearing = {match[1]: tuple(float(v) for v in match.groups()[1:]) for match in re.finditer(
+        r"^(no wall|wall) fraction 1\.00: stable, .*, 2/1 delta_prime_rs (\S+), delta_crit (\S+), delta_eff (\S+)$",
+        run.stdout, re.MULTILINE)}
+    # 2/1 Delta' per r_s, Delta_crit, Delta_eff; TokaMaker on one thread, so the values repeat exactly
+    assert tearing == {"no wall": pytest.approx((8.02, 19.92, -11.90), rel=1e-3),
+                       "wall": pytest.approx((5.06, 19.92, -14.86), rel=1e-3)}
     assert list(tmp_path.iterdir()) == []
