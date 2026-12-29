@@ -1,11 +1,12 @@
 """The readers of the GPEC DIII-D examples on the data of tests/data/gpec/."""
 from pathlib import Path
+from types import SimpleNamespace
 
 import h5py
 import numpy as np
 import pytest
 
-from plasma_limits.mhd_stability.GPEC_interface import StabilityPlasmaState
+from plasma_limits.mhd_stability.GPEC_interface import RationalSurface, StabilityPlasmaState
 
 GPEC_DATA = Path(__file__).parent / "data" / "gpec"
 HISTORY = GPEC_DATA / "simulation_history.h5"
@@ -66,3 +67,16 @@ def test_history_state_agrees_with_its_geqdsk(gpec_readers, step, case):
     # The history gives the physical Ip; the NSFsim g-file gives the Ip of the library frame (> 0).
     assert gfile.Ip > 0
     assert history.Ip == pytest.approx(-gfile.Ip, rel=GFILE_RTOL)
+
+
+def test_tearing_2_1_without_a_2_1_surface(gpec_readers):
+    surface_3_1 = RationalSurface(m=3, n=1, psi_N=0.27, q=3.0, delta_prime=9.7, delta_prime_rs=4.1, delta_crit=26.2,
+                                  delta_eff=-22.1)
+    assert gpec_readers.tearing_2_1(SimpleNamespace(rational_surfaces=(surface_3_1,))) == "2/1 n/a"
+
+
+def test_tearing_2_1(gpec_readers):
+    surface_2_1 = RationalSurface(m=2, n=1, psi_N=0.63, q=2.0, delta_prime=358.8, delta_prime_rs=315.37,
+                                  delta_crit=27.66, delta_eff=287.71)
+    text = gpec_readers.tearing_2_1(SimpleNamespace(rational_surfaces=(surface_2_1,)))
+    assert text == "2/1 delta_prime_rs +315.37, delta_crit +27.66, delta_eff +287.71"

@@ -101,10 +101,11 @@ def arc_integration():
 
 @pytest.fixture(scope="session")
 def gpec_readers():
-    """history_state and geqdsk_state of the GPEC DIII-D examples."""
+    """history_state, tearing_2_1 and geqdsk_state of the GPEC DIII-D examples."""
     history = _load_module("GPEC_DIIID_history_example", EXAMPLES_DIR)
     geqdsk = _load_module("GPEC_DIIID_geqdsk_example", EXAMPLES_DIR)
-    return SimpleNamespace(history_state=history.history_state, geqdsk_state=geqdsk.geqdsk_state)
+    return SimpleNamespace(history_state=history.history_state, tearing_2_1=history.tearing_2_1,
+                           geqdsk_state=geqdsk.geqdsk_state)
 
 
 @pytest.fixture(scope="session")
