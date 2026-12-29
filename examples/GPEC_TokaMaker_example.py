@@ -11,7 +11,7 @@ pressure without a wall and with an ideal conformal wall (standoff 0.5) and
 prints the beta limit of each scan. For each stable point it also prints
 Delta' (per r_s), Delta_crit and Delta_eff of the 2/1 surface. A point
 where the TokaMaker solve does not converge is skipped. No file is written.
-The run takes about 7 minutes.
+The run takes about 8 minutes.
 
 Needs TokaMaker (OpenFUSIONToolkit 26.9 of the optional dependency group
 tokamaker: uv sync --group tokamaker) and GPEC (git submodule

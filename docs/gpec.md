@@ -1,7 +1,8 @@
-# Ideal MHD stability with GPEC
+# MHD stability with GPEC
 
 `plasma_limits.mhd_stability.GPEC_interface` runs GPEC (GeneralizedPerturbedEquilibrium.jl) for one
-equilibrium and returns an ideal MHD stability verdict for one toroidal mode number n. The README
+equilibrium and returns an ideal MHD stability verdict for one toroidal mode number n, and the
+tearing values of each rational surface of that n. The README
 tells how to install and use it. This page tells what the result means, which settings it depends
 on, and which reference values the examples give.
 
@@ -39,6 +40,57 @@ external kink.
 `inconclusive` point (`blocked_by_failed_screening`) and at a crossing
 (`fixed_boundary_unstable`) at or before the bracket. The interpolated beta_N is not an additional
 equilibrium: the resolution of the limit is the spacing of the scan.
+
+## Tearing values
+
+`GPECResult.rational_surfaces` gives one `RationalSurface` for each rational surface q = m/n of the
+solved domain, core to edge:
+
+- `delta_prime`: the tearing stability index Delta' of the surface, from the Riccati solve, per
+  psi_N (the normalization of GPEC). Positive Delta' drives tearing. With `algorithm="Forward"`
+  GPEC gives no Delta', and the value is None.
+- `delta_prime_rs`: the same Delta', referenced to r_s (x = (r - r_s)/r_s). GPEC converts it with
+  the function of its own tearing solver.
+- `delta_crit`: the Glasser threshold Delta_crit of GPEC's SLAYER inner-layer model
+  (`GPECConfig.delta_crit_model`, `fitzpatrick` or `toroidal`), referenced to r_s.
+- `delta_eff = delta_prime_rs - delta_crit`. Positive means that the classical tearing mode is
+  unstable by the Glasser criterion.
+
+The last three need the kinetic profiles of `StabilityPlasmaState` (`psi_N_kinetic`, `ne`, `Te`,
+`Ti`, `omega_E`, `Z_eff`); without them they are None. Do not subtract Delta_crit from the
+psi_N value `delta_prime`: the two values then have different references, and the sign of the
+difference can be wrong. The PR #2 notebook did this: at the TokaMaker point of the table below
+(no wall) it gives Delta_eff -9.77; per r_s it is -11.90.
+
+Limits of the tearing values:
+
+- Near the ideal limit, Delta' goes to infinity (the ideal-kink pole). In the TokaMaker no-wall
+  scan, Delta'(2/1) is 9.7 at pressure fraction 1.00 and 352 at 1.46, next to the limit. There, a
+  small change of the equilibrium or of the grid changes Delta' much. At an ideal-unstable point,
+  Delta' has no meaning.
+- Delta' of the surfaces near the edge is not reliable: for the 5/1 and 6/1 surfaces at
+  psi_N >= 0.97 of its DIII-D-like SLAYER example, GPEC calls it "excessively large and likely
+  invalid" (the layer model is for surfaces nearer the core). Surfaces outside the solved domain are
+  not given. For n = 1 the number of surfaces is about q(psi_N 0.995) - 1.2.
+- Delta' of the TokaMaker states changes by about 1 % when the equilibrium changes by about 1e-6
+  (for example, with the number of OpenMP threads of TokaMaker). Finer TokaMaker tolerances and
+  finer GPEC grids do not make this smaller. Thus Delta' of these states is good to about 1 %.
+  `GPEC_TokaMaker_example.py` runs TokaMaker on one thread, so that its output is the same in
+  each run.
+- `fitzpatrick` Delta_crit uses only n_e, T_e, Z_eff, the electron `chi_perp` and the geometry at
+  the surface. It does not use omega_E, and `ion_mass` has no effect. The NSFsim histories have no
+  rotation; the history reader sets omega_E to 0. Delta_crit changes with the model settings
+  `chi_perp` (one value for all surfaces) and Z_eff, and with the model: for NSFsim history step 0,
+  Delta_crit(2/1) is 27.66 (`fitzpatrick`) and 25.84 (`toroidal`).
+- Before it calculates Delta_crit, GPEC checks the layer model with the gradients of n_e, T_e and
+  T_i. These checks can reject profiles that pass the checks of `StabilityPlasmaState`, for
+  example a hollow n_e with T_i that falls faster than T_e. Then the ideal result stays,
+  `delta_prime_rs`, `delta_crit` and `delta_eff` are None on all surfaces, and
+  `GPECResult.warnings` gives the reason. At profiles that are almost flat at a surface, round-off
+  decides if the checks pass. The `.kin` profiles of the TokaMaker example (with a pedestal) and
+  the NSFsim profiles pass at all points.
+- Delta_eff is not a growth rate. The diamagnetic and rotation effects of the layer and the
+  coupling between surfaces are not included.
 
 ## Radial domain and settings
 
@@ -83,6 +135,22 @@ GPEC `v2.0.1-137-gd2b960296`, Julia 1.11.9, n = 1, default settings, no wall unl
   the pressure fraction 2.2 (+0.155) is larger than at 2.0 (+0.111). At 2.2 the solved domain
   goes to psi_N 0.995 (0.985 at 2.0), and the dominant mode changes from m = 6 to m = 7. The
   notebook gives -0.016 at 2.2, thus its wall limit is 4.4 % below the limit of the example.
+Tearing values of the 2/1 surface (the NSFsim values are integration references at rel 1e-6;
+the TokaMaker values are at pressure fraction 1.00 of `GPEC_TokaMaker_example.py`):
+
+| Case | Delta' (psi_N) | Delta' (r_s) | Delta_crit | Delta_eff | PR #2 notebook: Delta', Delta_crit |
+|---|---|---|---|---|---|
+| NSFsim history step 0, no wall | 358.79 | 315.37 | 27.66 | 287.71 | — |
+| same, ideal conformal wall | 97.00 | 85.26 | 27.66 | 57.59 | — |
+| TokaMaker 147131, no wall | 9.68 | 8.02 | 19.92 | -11.90 | 10.16, 19.93 |
+| same, ideal conformal wall | 6.11 | 5.06 | 19.92 | -14.86 | 6.42, 19.93 |
+
+- NSFsim history step 0 is near the ideal no-wall limit, thus its Delta' is large. Its other
+  surfaces and step 1 are in `tests/test_gpec_integration.py` (`TEARING`).
+- At the stable points of the two TokaMaker scans, Delta' differs from the notebook by up to 5 %
+  (7 % at fraction 1.46, next to the no-wall limit); Delta_crit agrees to about 0.01. The
+  notebook used a g-file with F in single precision, a fixed grid of 257 points and another GPEC
+  version.
 - The prepared TokaMaker g-files have FPOL in single precision. GPEC warns that this puts noise
   on the tearing index Delta' (its effect on delta_W was not measured). The example takes F from
   TokaMaker in memory, in double precision.
@@ -90,5 +158,7 @@ GPEC `v2.0.1-137-gd2b960296`, Julia 1.11.9, n = 1, default settings, no wall unl
 ## Not in this interface
 
 - Kinetic effects on the ideal stability.
+- Tearing growth rates and real frequencies, toroidal inner-layer models (GGJ) and coupled
+  rational surfaces.
 - A wall from a machine contour (GPEC reads a wall contour only from a file).
 - A root search for the beta limit. The examples use fixed scans.
