@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, StabilityPlasmaState, _gpec_inputs
+from plasma_limits.mhd_stability.GPEC_interface import (GPECConfig, StabilityPlasmaState, _gpec_inputs,
+                                                         _kinetic_inputs)
 
 HISTORY = Path(__file__).parent / "data" / "gpec" / "simulation_history.h5"
 KEYS = {"R", "Z", "psi", "psi_axis", "psi_boundary", "ip", "psi_1d", "f", "pressure", "q"}
@@ -35,11 +36,12 @@ def test_inputs(state):
     assert (inputs["psi_axis"], inputs["psi_boundary"], inputs["ip"]) == (state.psi_axis, state.psi_boundary, state.Ip)
 
 
-def _evaluate(model, inputs, config):
+def _evaluate(model, inputs, config, kinetics=None, slayer_kw=None):
     b = model.bridge
     return b.evaluate(b.namedtuple(**inputs), b.namedtuple(**config._equilibrium_keywords()),
                       b.namedtuple(**config._force_balance_keywords()), b.namedtuple(**config._integrator_keywords()),
-                      config.algorithm, None)
+                      config.algorithm, None, None if kinetics is None else b.namedtuple(**kinetics),
+                      b.namedtuple(**(slayer_kw or config._slayer_keywords())))
 
 
 @pytest.mark.slow
@@ -63,3 +65,14 @@ def test_bridge_returns_julia_error_as_text(gpec_model, gpec_readers):
     diagnostics, error, warnings = _evaluate(gpec_model, inputs, GPECConfig())
     assert diagnostics is None
     assert isinstance(error, str) and error
+
+
+@pytest.mark.slow
+def test_bridge_returns_slayer_code_error_as_error(gpec_model, gpec_readers):
+    state = gpec_readers.history_state(HISTORY, 0)
+    slayer_kw = {**GPECConfig()._slayer_keywords(), "no_such_keyword": 1.0}
+    diagnostics, error, warnings = _evaluate(gpec_model, _gpec_inputs(state), GPECConfig(), _kinetic_inputs(state),
+                                             slayer_kw)
+    assert diagnostics is None
+    assert error.startswith("MethodError")
+    assert not any(w.startswith("Delta_crit not computed") for w in warnings)

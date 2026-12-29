@@ -21,6 +21,23 @@ def test_history_state_is_valid(gpec_readers, step):
     assert state.psi.shape == (len(state.Z), len(state.R))
 
 
+@pytest.mark.parametrize("step", [0, 1, -1])
+def test_history_state_has_kinetic_profiles(gpec_readers, step):
+    state = gpec_readers.history_state(HISTORY, step)
+    assert state.psi_N_kinetic.shape == (24,)
+    np.testing.assert_allclose(state.psi_N_kinetic[[0, -1]], [0.0, 1.0], rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(state.Z_eff, 1.5)
+    np.testing.assert_array_equal(state.omega_E, 0.0)
+
+
+def test_history_kinetic_units(gpec_readers):
+    state = gpec_readers.history_state(HISTORY, 0)
+    assert state.psi_N_kinetic[10] == pytest.approx(0.426723, rel=1e-5)  # from psi_profile, not rho_tor (0.51957)
+    assert state.ne[0] == pytest.approx(14.853599e19, rel=1e-6)  # m^-3
+    assert state.Te[0] == pytest.approx(2.6744, rel=1e-4)  # keV
+    assert state.Ti[0] == pytest.approx(2.6744, rel=1e-4)
+
+
 @pytest.mark.parametrize("case", ["case_08", "case_09", "case_14"])
 def test_geqdsk_state_is_valid(gpec_readers, case):
     state = gpec_readers.geqdsk_state(GPEC_DATA / f"{case}.geqdsk")

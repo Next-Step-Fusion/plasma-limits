@@ -1,4 +1,4 @@
-"""In-memory interface to GPEC (GeneralizedPerturbedEquilibrium.jl) for ideal MHD stability.
+"""In-memory interface to GPEC (GeneralizedPerturbedEquilibrium.jl) for ideal MHD and tearing stability.
 
 GPEC is a Julia package. This module calls it in-process through juliacall:
 the caller gives the equilibrium as arrays, and results are returned in
@@ -62,12 +62,23 @@ class StabilityPlasmaState:
         psi_axis, psi_boundary: psi at the magnetic axis and at the LCFS [Wb/rad].
         Ip: plasma current [A], sign kept.
     Flux functions, on a uniform psi_N grid from 0 to 1 with len(F) points:
-        F: R*B_phi [T m].
+        F: R*B_phi [T m], in double precision. GPEC differentiates the
+            spline of F, so F rounded to single precision puts noise of
+            order +-2-3 on Delta' (GPEC's estimate at 257 radial nodes).
+            G-files of older TokaMaker versions (save_eqdsk), for example
+            examples/DIIID/inputs/tokamaker (OFT 26.6.dev26), have F in
+            single precision; OFT 26.9 writes it in double precision.
+            This is not checked.
         q: safety factor.
         pressure: plasma pressure [Pa].
     Kinetic profiles (optional, for the tearing threshold):
-        run_gpec does not use them. Give all of them or none. GPEC uses psi_N
-        as their radial coordinate.
+        With them, run_gpec also gives Delta' per r_s, Delta_crit and
+        Delta_eff of each rational surface (RationalSurface). Give all of
+        them or none. GPEC uses psi_N as their radial coordinate.
+        Delta_crit uses the values of ne, Te and Z_eff at each surface.
+        GPEC's checks of its layer model also use the gradients of ne, Te
+        and Ti, and can reject the profiles (see RationalSurface).
+        omega_E is not used.
         psi_N_kinetic (n,): their psi_N grid. It increases strictly from 0
             to 1, with at least 4 points. It can be non-uniform.
         ne (n,): electron density [m^-3].
@@ -178,6 +189,15 @@ def _gpec_inputs(state):
             "f": state.F, "pressure": state.pressure, "q": state.q}
 
 
+def _kinetic_inputs(state):
+    """The kinetic profiles of GPEC_bridge.jl (slayer_parameters) in GPEC's units, or None if the state has none."""
+    if state.psi_N_kinetic is None:
+        return None
+    return {"psi": state.psi_N_kinetic, "n_e": state.ne,
+            "T_e": state.Te * 1e3, "T_i": state.Ti * 1e3,  # keV to eV
+            "omega_E": state.omega_E, "zeff": state.Z_eff}
+
+
 _WALLS = ("none", "ideal_conformal")
 _ALGORITHMS = ("Forward", "Riccati")
 _DELTA_CRIT_MODELS = ("fitzpatrick", "toroidal")
@@ -196,7 +216,7 @@ _INTEGRATOR_FIXED = {
 
 @dataclass(frozen=True, kw_only=True)
 class GPECConfig:
-    """GPEC settings of one ideal MHD stability run. All fields are keyword-only.
+    """GPEC settings of one stability run. All fields are keyword-only.
 
     Physics:
         n: toroidal mode number.
@@ -215,10 +235,13 @@ class GPECConfig:
         singfac_min: distance |m - nq| at which the integration crosses a
             rational surface.
         algorithm: 'Forward' or 'Riccati' integration.
-    Tearing threshold (run_gpec does not use them):
+    Tearing threshold (used only for a state with kinetic profiles):
         ion_mass: main-ion mass in proton masses.
         chi_perp: perpendicular heat and toroidal momentum diffusivity
             [m^2/s], one value for all surfaces.
+        Delta_crit uses the electron value of chi_perp; the other chi_perp
+        values only enter GPEC's checks of its layer model. ion_mass has no
+        effect on the results of run_gpec.
         delta_crit_model: 'fitzpatrick' or 'toroidal' model of Delta_crit.
 
     The defaults are the baseline settings of the DIII-D scans. Their
@@ -315,7 +338,7 @@ class GPECConfig:
 _GPEC_PACKAGE = "GeneralizedPerturbedEquilibrium"
 _GPEC_UUID = "462872dd-e066-4d2e-b993-6468b5239634"
 _BRIDGE_FILE = Path(__file__).with_name("GPEC_bridge.jl")
-_WARM_UP_FILE = Path(__file__).with_name("warm_up_state.npz")  # case_08 of tests/data/gpec
+_WARM_UP_FILE = Path(__file__).with_name("warm_up_state.npz")  # case_08 of tests/data/gpec; kinetics of history step 0
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -416,8 +439,22 @@ class RationalSurface:
         GPEC's Delta' matrix), referenced to psi_N (GPEC's normalization).
         Positive drives tearing. None when GPEC gives no Delta' matrix (for
         example with algorithm 'Forward') or a matrix that does not match the
-        surface list. It has no meaning at ideal-unstable
-        points: it passes through the ideal-kink pole.
+        surface list.
+    delta_prime_rs: Delta' referenced to r_s: x = (r - r_s)/r_s, with
+        r_s = sqrt(2*psi_t/B0). GPEC converts it: K^(2*alpha) * delta_prime,
+        K = r_s * dpsi_N/dr, alpha the Mercier exponent.
+    delta_crit: Glasser threshold Delta_crit of GPEC's SLAYER inner-layer
+        model (GPECConfig.delta_crit_model), referenced to r_s.
+    delta_eff: delta_prime_rs - delta_crit. Positive means that the classical
+        tearing mode is unstable by the Glasser criterion (without the
+        diamagnetic and rotation effects of the layer).
+    delta_prime, delta_prime_rs and delta_eff have no meaning at
+    ideal-unstable points: Delta' passes through the ideal-kink pole.
+    The last three are None for a state without kinetic profiles. They are
+    also None on all surfaces when GPEC cannot compute the layer parameters
+    (for example, it rejects the profiles); GPECResult.warnings then gives
+    the reason.
+    delta_prime_rs and delta_eff are also None when delta_prime is None.
     """
 
     m: int
@@ -425,6 +462,9 @@ class RationalSurface:
     psi_N: float
     q: float
     delta_prime: float | None
+    delta_prime_rs: float | None
+    delta_crit: float | None
+    delta_eff: float | None
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -433,8 +473,8 @@ class GPECResult:
 
     stability: 'stable', 'unstable' or 'inconclusive' (see the checks below).
         'stable' means no ideal instability was found for this n, wall and
-        radial domain. It is not a beta limit, and it says nothing about
-        tearing modes.
+        radial domain. It is not a beta limit, and it does not include
+        tearing modes (see rational_surfaces).
     delta_W, delta_W_imag: real and imaginary part of the total energy of the
         least stable free-boundary mode (GPEC's normalization).
     delta_W_plasma, delta_W_vacuum: real plasma and vacuum parts of delta_W.
@@ -454,7 +494,8 @@ class GPECResult:
             the plasma and vacuum energy matrices.
     psi_N_start, psi_N_end: the radial domain that GPEC solved.
     radial_nodes, poloidal_modes: grid sizes.
-    warnings: the warning texts that GPEC gave in the run.
+    warnings: the warning texts that GPEC gave in the run, and the reason
+        when Delta_crit is not computed.
     provenance: GPEC revision, Julia version and threads.
     config: the GPECConfig of the run.
     """
@@ -512,6 +553,7 @@ class GPECRunError(RuntimeError):
 _FLOAT_DIAGNOSTICS = ("delta_W", "delta_W_imag", "delta_W_plasma", "delta_W_vacuum", "mode_m_share", "beta_N", "q0",
                       "imag_energy_fraction", "plasma_asymmetry", "vacuum_asymmetry", "psi_N_start", "psi_N_end")
 _INT_DIAGNOSTICS = ("mode_m", "internal_crossings", "radial_nodes", "poloidal_modes")
+_TEARING_VALUES = ("delta_prime", "delta_prime_rs", "delta_crit", "delta_eff")  # float or None
 
 
 def run_gpec(state, model, config=GPECConfig()):
@@ -523,6 +565,8 @@ def run_gpec(state, model, config=GPECConfig()):
 
     Raises TypeError on arguments of a wrong type, before GPEC starts.
     Raises GPECRunError, with the GPEC warnings given so far, if GPEC fails.
+    If GPEC cannot compute the layer parameters (for example, it rejects
+    the kinetic profiles), the run does not fail (see RationalSurface).
     """
     if not isinstance(state, StabilityPlasmaState):
         raise TypeError(f"state must be a StabilityPlasmaState, got {type(state).__name__}")
@@ -532,10 +576,12 @@ def run_gpec(state, model, config=GPECConfig()):
         raise TypeError(f"config must be a GPECConfig, got {type(config).__name__}")
     bridge = model.bridge
     standoff_fraction = None if config.wall == "none" else config.standoff_fraction
+    kinetics = _kinetic_inputs(state)
     diagnostics, error, warnings = bridge.evaluate(
         bridge.namedtuple(**_gpec_inputs(state)), bridge.namedtuple(**config._equilibrium_keywords()),
         bridge.namedtuple(**config._force_balance_keywords()), bridge.namedtuple(**config._integrator_keywords()),
-        config.algorithm, standoff_fraction)
+        config.algorithm, standoff_fraction, None if kinetics is None else bridge.namedtuple(**kinetics),
+        bridge.namedtuple(**config._slayer_keywords()))
     warnings = tuple(str(w) for w in warnings)
     if error is not None:
         raise GPECRunError(str(error), warnings)
@@ -545,7 +591,7 @@ def run_gpec(state, model, config=GPECConfig()):
                                 for psi_N, q in zip(diagnostics.crossing_psi_N, diagnostics.crossing_q))
     values["rational_surfaces"] = tuple(
         RationalSurface(m=int(s.m), n=int(s.n), psi_N=float(s.psi_N), q=float(s.q),
-                        delta_prime=None if s.delta_prime is None else float(s.delta_prime))
+                        **{name: None if (v := getattr(s, name)) is None else float(v) for name in _TEARING_VALUES})
         for s in diagnostics.rational_surfaces)
     stability = _classify(**{name: values[name] for name in (
         "delta_W", "delta_W_imag", "beta_N", "imag_energy_fraction", "plasma_asymmetry", "vacuum_asymmetry",

@@ -40,7 +40,10 @@ def test_classify(change, expected):
 def _result(**changes):
     values = dict(stability="stable", delta_W=0.596, delta_W_imag=-1e-13, delta_W_plasma=-1.2, delta_W_vacuum=1.796,
                   mode_m=5, mode_m_share=0.87, beta_N=2.24, q0=1.037, internal_crossings=0, crossings=[],
-                  rational_surfaces=[RationalSurface(m=2, n=1, psi_N=0.625, q=2.0, delta_prime=358.8)],
+                  rational_surfaces=[RationalSurface(m=2, n=1, psi_N=0.625, q=2.0, delta_prime=358.8,
+                                                     delta_prime_rs=315.4, delta_crit=27.7, delta_eff=287.7),
+                                     RationalSurface(m=3, n=1, psi_N=0.82, q=3.0, delta_prime=None,
+                                                     delta_prime_rs=None, delta_crit=None, delta_eff=None)],
                   imag_energy_fraction=1e-13, plasma_asymmetry=1e-12, vacuum_asymmetry=0.0,
                   psi_N_start=1e-4, psi_N_end=0.983, radial_nodes=400, poloidal_modes=35,
                   warnings=["edge q is high"], provenance={"gpec_rev": "d2b9602"}, config=GPECConfig())
@@ -81,7 +84,11 @@ def test_to_dict():
     assert d["delta_W"] == 0.596
     assert d["config"] == dataclasses.asdict(GPECConfig())
     assert d["warnings"] == ("edge q is high",)
-    assert d["rational_surfaces"] == ({"m": 2, "n": 1, "psi_N": 0.625, "q": 2.0, "delta_prime": 358.8},)
+    assert d["rational_surfaces"] == (
+        {"m": 2, "n": 1, "psi_N": 0.625, "q": 2.0, "delta_prime": 358.8, "delta_prime_rs": 315.4, "delta_crit": 27.7,
+         "delta_eff": 287.7},
+        {"m": 3, "n": 1, "psi_N": 0.82, "q": 3.0, "delta_prime": None, "delta_prime_rs": None, "delta_crit": None,
+         "delta_eff": None})
 
 
 def test_result_pickles():

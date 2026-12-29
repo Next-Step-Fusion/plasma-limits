@@ -1,4 +1,4 @@
-# Julia side of GPEC_interface.py: one ideal MHD run of GPEC from in-memory arrays.
+# Julia side of GPEC_interface.py: one GPEC run from in-memory arrays.
 module GPECBridge
 
 using GeneralizedPerturbedEquilibrium, LinearAlgebra, Logging
@@ -56,22 +56,54 @@ end
 antisymmetry(a) = norm(a - a') / max(norm(a + a'), eps())
 
 """
+The SLAYER parameters of each surface of `result`, in the order of `result.surfaces`, from the dict of
+`_kinetic_inputs`; nothing without kinetic profiles, or with a warning if GPEC cannot compute them.
+A MethodError or UndefVarError (a call that does not match GPEC) is rethrown.
+The kinetic data is not attached to the equilibrium.
+"""
+function slayer_parameters(result, kinetics, slayer_kw)
+    kinetics === nothing && return nothing
+    try
+        psi = Vector{Float64}(kinetics.psi)
+        profiles = GPEC.Utilities.KineticProfiles(; psi, n_e=Vector{Float64}(kinetics.n_e),
+            T_e=Vector{Float64}(kinetics.T_e), T_i=Vector{Float64}(kinetics.T_i),
+            omega_E=Vector{Float64}(kinetics.omega_E))
+        return GPEC.InnerLayer.SLAYER.build_slayer_inputs(result.equil, result.surfaces, profiles; slayer_kw...,
+            dc_type=Symbol(slayer_kw.dc_type), zeff=GPEC.Utilities.cubic_interp(psi, Vector{Float64}(kinetics.zeff)))
+    catch exception
+        exception isa Union{InterruptException,MethodError,UndefVarError} && rethrow()  # a code error stays an error
+        @warn "Delta_crit not computed: $(sprint(showerror, exception))"
+        return nothing
+    end
+end
+
+entry(v, k) = v === nothing ? nothing : v[k]
+
+"""
 One NamedTuple per rational surface of the solved domain, core to edge. delta_prime: real diagonal of
 GPEC's Δ′ matrix (ψ_N reference), or nothing when GPEC gives no matrix or its size differs from the surface list.
+With the SLAYER parameters `params`: delta_prime_rs (the same diagonal referenced to r_s, by GPEC's
+conversion), delta_crit (`dc_tmp`) and delta_eff = delta_prime_rs - delta_crit; else nothing.
 """
-function rational_surfaces(result)
+function rational_surfaces(result, params)
     surfaces = result.surfaces
     dp = result.delta_prime
-    d = (dp === nothing || size(dp.matrix, 1) != length(surfaces)) ? nothing : real.(diag(dp.matrix))
-    return [(m=s.m[1], n=s.n[1], psi_N=s.psifac, q=s.q, delta_prime=d === nothing ? nothing : d[k])
+    matrix = (dp === nothing || size(dp.matrix, 1) != length(surfaces)) ? nothing : dp.matrix
+    d = matrix === nothing ? nothing : real.(diag(matrix))
+    d_rs = (matrix === nothing || params === nothing) ? nothing :
+           real.(diag(GPEC.Tearing.delta_prime_to_rs_reference(matrix, params)))
+    dc = params === nothing ? nothing : [p.dc_tmp for p in params]
+    eff = (d_rs === nothing || dc === nothing) ? nothing : d_rs .- dc
+    return [(m=s.m[1], n=s.n[1], psi_N=s.psifac, q=s.q, delta_prime=entry(d, k), delta_prime_rs=entry(d_rs, k),
+             delta_crit=entry(dc, k), delta_eff=entry(eff, k))
             for (k, s) in enumerate(surfaces)]
 end
 
 """
 The diagnostics of the least stable free-boundary mode, with the names of the GPECResult fields.
-`crossing_psi`: ψ_N of the zero crossings that GPEC counted.
+`crossing_psi`: ψ_N of the zero crossings that GPEC counted; `params`: see `rational_surfaces`.
 """
-function diagnostics(result, crossing_psi)
+function diagnostics(result, crossing_psi, params)
     free = result.free_boundary
     i = argmin(real.(free.et))
     energy = free.et[i]
@@ -83,32 +115,38 @@ function diagnostics(result, crossing_psi)
         beta_N=result.equil.params.betan, q0=result.equil.params.q0,
         internal_crossings=result.diagnostics === nothing ? -1 : result.diagnostics.nzero,
         crossing_psi_N=crossing_psi, crossing_q=result.equil.profiles.q_spline.(crossing_psi),
-        rational_surfaces=rational_surfaces(result),
+        rational_surfaces=rational_surfaces(result, params),
         imag_energy_fraction=abs(imag(energy)) / max(abs(free.ep[i]) + abs(free.ev[i]), eps()),
         plasma_asymmetry=antisymmetry(free.wp), vacuum_asymmetry=antisymmetry(free.wv),
         psi_N_start=result.psilow, psi_N_end=result.psilim,
         radial_nodes=length(result.equil.profiles.xs), poloidal_modes=result.mpert)
 end
 
-function solve_ideal(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, logger)
+function run_once(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, kinetics,
+                  slayer_kw, logger)
     equilibrium = GPEC.PlasmaEquilibrium(make_dd(inputs); equilibrium_kw...)
     wall = standoff_fraction === nothing ? nothing : GPEC.Vacuum.ConformalWall(; standoff_fraction)
     problem = GPEC.ForceBalanceProblem(equilibrium; wall, force_balance_kw...)
     integrator = algorithm == "Riccati" ? GPEC.Riccati(; integrator_kw...) : GPEC.Forward(; integrator_kw...)
-    return diagnostics(GPEC.solve(problem, integrator; verbose=false), logger.crossing_psi)
+    result = GPEC.solve(problem, integrator; verbose=false)
+    return diagnostics(result, logger.crossing_psi, slayer_parameters(result, kinetics, slayer_kw))
 end
 
 """
-    evaluate(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction)
+    evaluate(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, kinetics,
+             slayer_kw)
 
-One run; standoff_fraction `nothing` means no wall. Returns `(diagnostics, error, warnings)`:
-on a Julia exception, diagnostics is `nothing` and error is the error text with its backtrace.
+One run; standoff_fraction `nothing` means no wall; kinetics `nothing` means no tearing threshold.
+Returns `(diagnostics, error, warnings)`: on a Julia exception outside the SLAYER step (see `slayer_parameters`),
+diagnostics is `nothing` and error is the error text with its backtrace.
 """
-function evaluate(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction)
+function evaluate(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, kinetics,
+                  slayer_kw)
     logger = RunLog()
     try
         result = with_logger(logger) do
-            solve_ideal(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, logger)
+            run_once(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, kinetics,
+                     slayer_kw, logger)
         end
         return (result, nothing, logger.messages)
     catch exception

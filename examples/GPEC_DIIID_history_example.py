@@ -1,10 +1,12 @@
-"""Run GPEC on DIII-D equilibria from an NSFsim history file with the in-memory interface (ideal MHD, n = 1).
+"""Run GPEC on DIII-D equilibria from an NSFsim history file with the in-memory interface (n = 1).
 
 history_state reads one time step of the history file
 tests/data/gpec/simulation_history.h5. The script runs time steps 0 and 1
 (case_08 and case_09 of the DIII-D scan) without a wall, and step 1 with an
-ideal conformal wall. No file is written. GPEC_DIIID_geqdsk_example.py reads
-the same equilibria from g-files.
+ideal conformal wall. Each result line also gives the tearing values of the
+2/1 surface (Delta' per r_s, Delta_crit, Delta_eff); they have no meaning on
+an unstable line. No file is written. GPEC_DIIID_geqdsk_example.py reads the
+same equilibria from g-files.
 
 h5py must be imported before Julia starts (load_gpec, load_eped_model): after
 that, h5py can't load its HDF5 library.
@@ -29,9 +31,16 @@ def history_state(path, step=-1):
     plasma_current has the physical sign. psi, the eqdsk_* profiles and the
     EQDSK header stay in the frame of the NSFsim library, where Ip > 0; GPEC
     does not use the sign of psi or q.
+
+    NSFsim gives the kinetic profiles on 24 rho_tor points, with psi_profile
+    [Wb] at these points: densities in 1e19 m^-3, temperatures in eV.
+    psi_N_kinetic comes from psi_profile. NSFsim gives no rotation, thus
+    omega_E is zero.
     """
     with h5py.File(path, "r") as f:
         s = {key: value[step] for key, value in f["history/state"].items()}
+
+    psi_N = (s["psi_profile"] - s["psi_axis"]) / (s["psi_separatrix"] - s["psi_axis"])
 
     return StabilityPlasmaState(
         R=s["x_psi"],
@@ -43,7 +52,20 @@ def history_state(path, step=-1):
         F=s["eqdsk_data_fpol_out"],  # on a uniform psi_N grid (eqdsk_data_psix_out)
         q=s["eqdsk_data_qpsi_out"],
         pressure=s["eqdsk_data_pres_out"],
+        psi_N_kinetic=psi_N,
+        ne=s["electron_density_profile"] * 1e19,  # 1e19 m^-3 -> m^-3
+        Te=s["electron_temperature_profile"] / 1000,  # eV -> keV
+        Ti=s["ion_temperature_profile"] / 1000,  # eV -> keV
+        omega_E=np.zeros_like(psi_N),
+        Z_eff=s["zeff_profile"],
     )
+
+
+def tearing_2_1(result):
+    """The text of the tearing values of the 2/1 surface."""
+    s = next(x for x in result.rational_surfaces if (x.m, x.n) == (2, 1))
+    values = {"delta_prime_rs": s.delta_prime_rs, "delta_crit": s.delta_crit, "delta_eff": s.delta_eff}
+    return "2/1 " + ", ".join(f"{name} {'n/a' if v is None else f'{v:+.2f}'}" for name, v in values.items())
 
 
 if __name__ == "__main__":
@@ -53,4 +75,4 @@ if __name__ == "__main__":
         state = history_state(HISTORY_FILE, step)
         result = run_gpec(state, model, config)
         print(f"step {step}, wall {config.wall}: {result.stability}, delta_W {result.delta_W:+.6f}, "
-              f"beta_N {result.beta_N:.6f}, q0 {result.q0:.6f}")
+              f"beta_N {result.beta_N:.6f}, q0 {result.q0:.6f}, {tearing_2_1(result)}")

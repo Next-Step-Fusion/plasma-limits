@@ -89,6 +89,6 @@ GPEC `v2.0.1-137-gd2b960296`, Julia 1.11.9, n = 1, default settings, no wall unl
 
 ## Not in this interface
 
-- Tearing stability (Delta', Delta_crit) and kinetic effects.
+- Kinetic effects on the ideal stability.
 - A wall from a machine contour (GPEC reads a wall contour only from a file).
 - A root search for the beta limit. The examples use fixed scans.
