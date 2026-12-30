@@ -1,14 +1,17 @@
-"""Find the ideal n = 1 beta limits of DIII-D 147131 at 2300 ms with TokaMaker and GPEC, in memory.
+"""Find the ideal n = 1 beta limits and 2/1 tearing values of DIII-D 147131 at 2300 ms with TokaMaker and GPEC.
 
 TokaMaker reconstructs the equilibrium from the kinetic EFIT g-file and the
 kinetic profiles in DIIID/tokamaker_147131/. Then it solves it again at
 multiples (fractions) of the thermal pressure from the kinetic profiles, at
 fixed Ip, plasma shape and current density profile j_phi(psi_N).
 tokamaker_state takes the arrays of each solution from TokaMaker into a
-StabilityPlasmaState, and GPEC runs on it. The script scans the pressure
-without a wall and with an ideal conformal wall (standoff 0.5) and prints the
-beta limit of each scan. A point where the TokaMaker solve does not converge
-is skipped. No file is written. The run takes about 7 minutes.
+StabilityPlasmaState, with the kinetic profiles of the .kin file (the
+density scaled with the pressure), and GPEC runs on it. The script scans the
+pressure without a wall and with an ideal conformal wall (standoff 0.5) and
+prints the beta limit of each scan. For each stable point it also prints
+Delta' (per r_s), Delta_crit and Delta_eff of the 2/1 surface. A point
+where the TokaMaker solve does not converge is skipped. No file is written.
+The run takes about 8 minutes.
 
 Needs TokaMaker (OpenFUSIONToolkit 26.9 of the optional dependency group
 tokamaker: uv sync --group tokamaker) and GPEC (git submodule
@@ -25,12 +28,14 @@ import numpy as np
 import pandas as pd
 
 from GPEC_DIIID_beta_scan_example import instability_reason
+from GPEC_DIIID_history_example import tearing_2_1
 from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, StabilityPlasmaState, beta_limit, load_gpec, run_gpec
 
 DATA_DIR = Path(__file__).parent / "DIIID" / "tokamaker_147131"
 COIL_NAMES = ["ECOILA", "ECOILB", "F1A", "F2A", "F3A", "F4A", "F5A", "F6A", "F7A", "F8A", "F9A",
               "F1B", "F2B", "F3B", "F4B", "F5B", "F6B", "F7B", "F8B", "F9B"]
 ELEMENTARY_CHARGE = 1.602176634e-19  # C
+Z_EFF = 1.5  # the .kin file has no Z_eff
 
 
 class PressureScan:
@@ -50,10 +55,15 @@ class PressureScan:
         kinetics = pd.read_csv(kinetics_file, sep=r"\s+")
         self.ip = abs(eqdsk["ip"])
         self.psi_N = kinetics["psi"].to_numpy()
+        self.ne = kinetics["ne(m^-3)"].to_numpy()
+        self.Te = kinetics["te(eV)"].to_numpy() / 1000.0
+        self.Ti = kinetics["ti(eV)"].to_numpy() / 1000.0
+        self.omega_E = kinetics["wexb(rad/s)"].to_numpy()
         self.thermal_pressure = ELEMENTARY_CHARGE * (kinetics["ne(m^-3)"] * kinetics["te(eV)"]
                                                      + kinetics["ni(m^-3)"] * kinetics["ti(eV)"]).to_numpy()
 
-        self.gs = TokaMaker(OFT_env(nthreads=2))
+        # One thread: with more threads the solution changes in the 6th digit from run to run, and Delta' by about 1 %.
+        self.gs = TokaMaker(OFT_env(nthreads=1))
         mesh_pts, mesh_lc, mesh_reg, coil_dict, cond_dict = load_gs_mesh(str(mesh_file))
         self.gs.setup_mesh(r=mesh_pts, lc=mesh_lc, reg=mesh_reg)
         self.gs.setup_regions(cond_dict=cond_dict, coil_dict=coil_dict)
@@ -91,9 +101,19 @@ class PressureScan:
         self.gs.solve()
         return self.gs.get_stats()["beta_n"]
 
+    def kinetic_profiles(self, fraction):
+        """The kinetic fields of StabilityPlasmaState at fraction * thermal pressure.
 
-def tokamaker_state(gs, n_grid=257):
+        The density scales with the pressure; the temperatures and omega_E stay.
+        """
+        return {"psi_N_kinetic": self.psi_N, "ne": fraction * self.ne, "Te": self.Te, "Ti": self.Ti,
+                "omega_E": self.omega_E, "Z_eff": np.full_like(self.psi_N, Z_EFF)}
+
+
+def tokamaker_state(gs, kinetic_profiles, n_grid=257):
     """The StabilityPlasmaState of the current TokaMaker solution, from its arrays in memory.
+
+    kinetic_profiles is the dict of PressureScan.kinetic_profiles.
 
     The R, Z grid is the default grid of TokaMaker's save_eqdsk: the limiter
     extent plus 5 % on each side. psi is in Wb/rad. q is taken at
@@ -112,11 +132,14 @@ def tokamaker_state(gs, n_grid=257):
     _, F, _, pressure, _ = gs.get_profiles(psi=psi_N)
     _, q, *_ = gs.get_q(psi=np.clip(psi_N, 1.0e-3, 1.0 - 1.0e-3))
     return StabilityPlasmaState(R=R, Z=Z, psi=psi, psi_axis=psi_axis, psi_boundary=psi_boundary,
-                                Ip=gs.get_globals()[0], F=F, q=q, pressure=pressure)
+                                Ip=gs.get_globals()[0], F=F, q=q, pressure=pressure, **kinetic_profiles)
 
 
 def pressure_scan(scan, model, label, fractions, config):
-    """Run GPEC at each pressure fraction; print one line per point and the beta limit of the scan."""
+    """Run GPEC at each pressure fraction; print one line per point and the beta limit of the scan.
+
+    Only stable points get the 2/1 tearing values: Delta' has no meaning at an ideal-unstable point.
+    """
     solved, results = [], []
     for fraction in fractions:
         try:
@@ -124,12 +147,14 @@ def pressure_scan(scan, model, label, fractions, config):
         except ValueError:
             print(f"{label} fraction {fraction:.2f}: TokaMaker did not converge, skipped", flush=True)
             continue
-        state = tokamaker_state(scan.gs)
+        kinetic_profiles = scan.kinetic_profiles(fraction)
+        state = tokamaker_state(scan.gs, kinetic_profiles)
         result = run_gpec(state, model, config)
         solved.append(fraction)
         results.append(result)
+        tearing = f", {tearing_2_1(result)}" if result.stability == "stable" else ""
         print(f"{label} fraction {fraction:.2f}: {result.stability}, delta_W {result.delta_W:+.6f}, "
-              f"beta_N {result.beta_N:.4f} (TokaMaker {beta_N_tokamaker:.4f}), q0 {result.q0:.4f}", flush=True)
+              f"beta_N {result.beta_N:.4f} (TokaMaker {beta_N_tokamaker:.4f}), q0 {result.q0:.4f}{tearing}", flush=True)
 
     limit = beta_limit([r.beta_N for r in results], [r.delta_W for r in results], [r.stability for r in results],
                        [r.internal_crossings for r in results])

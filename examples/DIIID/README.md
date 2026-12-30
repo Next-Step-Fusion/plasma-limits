@@ -1,31 +1,35 @@
 # Prepared DIII-D equilibrium families
 
-Copied byte for byte from PR #5 (`codex/gpec-prepared-diiid`, commit `620b0c4b`, Ekaterina Matveeva),
-`tests/data/gpec/inputs/` and `tests/data/gpec/.gitattributes`.
-
 | Family | Points | Source | Scan |
 |---|---|---|---|
-| `nsfsim` | 14 | NSFsim `d3d_basic` prescribed-kinetics scan (not EFIT #147131) | D and T densities scaled at fixed temperature profiles, fixed total plasma current |
+| `nsfsim` | 14 | NSFsim `d3d_basic`, free boundary with iso-flux shape control (not EFIT #147131) | D and T densities scaled at fixed temperature profiles, fixed total plasma current |
 | `tokamaker` | 8 | TokaMaker reconstruction of EFIT #147131 at 2300 ms | thermal pressure scaled through the electron and ion densities, temperature and rotation unchanged |
 
 Layout:
 
 ```
 inputs/<family>.toml                          manifest of the family
-inputs/<family>/case_NN/equilibrium.geqdsk    g-file of one scan point
-inputs/<family>/case_NN/kinetics.csv          kinetic profiles of the point
-inputs/nsfsim/generation_report.json          how the NSFsim family was made
+inputs/nsfsim/simulation_history.h5           NSFsim history, one time step per scan point
+inputs/tokamaker/case_NN/equilibrium.geqdsk   g-file of one scan point
+inputs/tokamaker/case_NN/kinetics.csv         kinetic profiles of the point
 inputs/tokamaker/generation_manifest.json     how the TokaMaker family was made
 ```
 
 A manifest gives the family's `device`, `source`, `constraints` and `scan`, and per point, in scan
-order: `id`, `multiplier` (the scan variable), the `equilibrium` and `kinetics` paths (relative to
-this folder), `producer_beta_n` (β_N of the code that made the equilibrium) and the `sha256` of the
-g-file. `tests/test_reference_data.py` checks the sha256 values.
+order: `id`, `multiplier` (the scan variable) and `producer_beta_n` (β_N of the code that made the
+equilibrium). Paths are relative to this folder. `tests/test_reference_data.py` checks the sha256
+values.
 
-The ideal MHD examples use the g-files only. The kinetic profiles are for tearing stability.
+- `nsfsim.toml` gives the path and the `sha256` of the history, how it was made (`generator`,
+  `recipe`) and, per point, the history `step` and two quality values. The history also holds the
+  kinetic profiles. All profiles end at NSFsim's boundary (`psi_boundary`), the surface at psi_N 0.995
+  of the separatrix, but the last value of `psi_profile` is `psi_separatrix`; see `history_state` in
+  `GPEC_DIIID_history_example.py`.
+- `tokamaker.toml` gives, per point, the `equilibrium` and `kinetics` paths and the `sha256` of the
+  g-file. The examples use the g-files only. The family is copied byte for byte from PR #5
+  (`codex/gpec-prepared-diiid`, commit `620b0c4b`, Ekaterina Matveeva), `tests/data/gpec/inputs/`.
 
-NSFsim case_08, case_09 and case_14 are also in `tests/data/gpec/` (the same bytes).
+The GPEC tests use the same files.
 
 ## TokaMaker inputs of 147131 at 2300 ms
 

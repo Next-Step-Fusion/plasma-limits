@@ -1,10 +1,10 @@
-"""Run GPEC on DIII-D g-files from NSFsim with the in-memory interface (ideal MHD, n = 1).
+"""Run GPEC on DIII-D g-files from TokaMaker with the in-memory interface (ideal MHD, n = 1).
 
 geqdsk_state reads a g-file with freeqdsk into a StabilityPlasmaState. The
-script runs case_08, case_09 and case_14 of the DIII-D scan
-(tests/data/gpec/) without a wall: case_08 is stable, case_09 is unstable,
-and case_14 is unstable by a fixed-boundary mode although delta_W > 0.
-No file is written.
+script runs case_04 and case_06 of the DIII-D scan in
+DIIID/inputs/tokamaker/ without a wall: case_04 is stable and case_06 is
+unstable. No file is written. GPEC_DIIID_beta_scan_example.py runs the full
+scan and tells why a point is unstable.
 
 Needs GPEC (git submodule dependencies/GPEC). Run from the repository root:
     uv run python examples/GPEC_DIIID_geqdsk_example.py
@@ -16,7 +16,7 @@ from freeqdsk import geqdsk
 
 from plasma_limits.mhd_stability.GPEC_interface import StabilityPlasmaState, load_gpec, run_gpec
 
-DATA_DIR = Path(__file__).parents[1] / "tests" / "data" / "gpec"
+DATA_DIR = Path(__file__).parent / "DIIID" / "inputs" / "tokamaker"
 
 
 def geqdsk_state(path):
@@ -42,8 +42,8 @@ def geqdsk_state(path):
 
 if __name__ == "__main__":
     model = load_gpec()
-    for case in ("case_08", "case_09", "case_14"):
-        state = geqdsk_state(DATA_DIR / f"{case}.geqdsk")
+    for case in ("case_04", "case_06"):
+        state = geqdsk_state(DATA_DIR / case / "equilibrium.geqdsk")
         result = run_gpec(state, model)
         print(f"{case}: {result.stability}, delta_W {result.delta_W:+.6f}, beta_N {result.beta_N:.6f}, "
               f"internal crossings {result.internal_crossings}")

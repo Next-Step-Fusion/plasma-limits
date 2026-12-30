@@ -799,6 +799,7 @@ version = "0.1.0"
 source = { editable = "." }
 default-groups = ["dev", "escape"]
 dependencies = [
+    { name = "filelock" },
     { name = "freeqdsk" },
     { name = "h5py" },
     { name = "juliacall" },
@@ -824,6 +825,7 @@ tokamaker = [
 
 [package.metadata]
 requires-dist = [
+    { name = "filelock", specifier = ">=3.32.7" },
     { name = "freeqdsk", specifier = ">=0.5.2" },
     { name = "h5py", specifier = ">=3.16.0" },
     { name = "juliacall", specifier = ">=0.9.36" },

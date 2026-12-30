@@ -9,10 +9,12 @@ from plasma_limits.mhd_stability.GPEC_interface import GPECConfig
 # riccati preset for the integrator (algorithm, singfac_min).
 BASELINE = dict(n=1, wall="none", standoff_fraction=0.5, qlow=1.02, psilow=1e-4, psi_accuracy=1e-3,
                 mtheta=514, delta_mlow=8, delta_mhigh=8, singfac_min=1e-4, algorithm="Riccati")
+# The tearing threshold settings of the PR #2 notebook.
+TEARING = dict(ion_mass=2.0, chi_perp=1.0, delta_crit_model="fitzpatrick")
 
 
 def test_defaults_are_the_baseline():
-    assert dataclasses.asdict(GPECConfig()) == BASELINE
+    assert dataclasses.asdict(GPECConfig()) == {**BASELINE, **TEARING}
 
 
 def test_positional_arguments_rejected():
@@ -33,7 +35,8 @@ def test_presets_of_the_docstring():
 
 def test_valid_values_pass():
     GPECConfig(n=2, wall="ideal_conformal", standoff_fraction=1, qlow=0, psilow=0.9, mtheta=4,
-               delta_mlow=0, delta_mhigh=0)
+               delta_mlow=0, delta_mhigh=0,
+               ion_mass=3, chi_perp=0.5, delta_crit_model="toroidal")
 
 
 TYPE_ERRORS = {
@@ -42,6 +45,8 @@ TYPE_ERRORS = {
     "mtheta_str": dict(mtheta="514"),
     "qlow_str": dict(qlow="1.02"),
     "psilow_bool": dict(psilow=False),
+    "ion_mass_str": dict(ion_mass="2"),
+    "chi_perp_bool": dict(chi_perp=True),
 }
 
 
@@ -66,6 +71,11 @@ VALUE_ERRORS = {
     "singfac_min_zero": (dict(singfac_min=0.0), "singfac_min must be positive"),
     "singfac_min_inf": (dict(singfac_min=float("inf")), "singfac_min must be finite"),
     "algorithm": (dict(algorithm="forward"), "algorithm must be one of"),
+    "ion_mass_zero": (dict(ion_mass=0.0), "ion_mass must be positive"),
+    "ion_mass_nan": (dict(ion_mass=float("nan")), "ion_mass must be finite"),
+    "chi_perp_negative": (dict(chi_perp=-1.0), "chi_perp must be positive"),
+    "chi_perp_inf": (dict(chi_perp=float("inf")), "chi_perp must be finite"),
+    "delta_crit_model": (dict(delta_crit_model="lar"), "delta_crit_model must be one of"),
 }
 
 
@@ -121,8 +131,20 @@ def test_keywords_follow_the_fields():
     assert config._force_balance_keywords()["qlow"] == 1.5
 
 
+def test_slayer_keywords_equal_the_notebook_call():
+    assert GPECConfig()._slayer_keywords() == {"mu_i": 2.0, "chi_perp_e": 1.0, "chi_perp_i": 1.0, "chi_tor": 1.0,
+                                               "dc_type": "fitzpatrick"}
+
+
+def test_slayer_keywords_follow_the_fields():
+    config = GPECConfig(ion_mass=3.0, chi_perp=0.5, delta_crit_model="toroidal")
+    assert config._slayer_keywords() == {"mu_i": 3.0, "chi_perp_e": 0.5, "chi_perp_i": 0.5, "chi_tor": 0.5,
+                                         "dc_type": "toroidal"}
+
+
 def test_keywords_are_new_dicts():
     config = GPECConfig()
-    for method in (config._equilibrium_keywords, config._force_balance_keywords, config._integrator_keywords):
+    for method in (config._equilibrium_keywords, config._force_balance_keywords, config._integrator_keywords,
+                   config._slayer_keywords):
         method()["psilow"] = -1.0
         assert method().get("psilow") != -1.0

@@ -16,7 +16,7 @@ ESCAPE comes from the git submodule `dependencies/ESCAPE`. Get it first:
 git submodule update --init --recursive dependencies/ESCAPE
 ```
 
-The ideal MHD stability interface (`plasma_limits.mhd_stability`) uses GPEC from
+The MHD stability interface (`plasma_limits.mhd_stability`) uses GPEC from
 the git submodule `dependencies/GPEC`. plasma-limits must then be an editable install, because
 it finds GPEC relative to its source files:
 
@@ -102,7 +102,8 @@ Notes:
 - On the first load of EPED1, juliapkg downloads Julia (if necessary) and EPEDNN.jl from GitHub.
   This needs network access.
 - EPED1 runs in Julia, which is not safe across `fork`. For parallel runs, start the processes
-  with `spawn` (`multiprocessing.get_context("spawn")`).
+  with `spawn` (`multiprocessing.get_context("spawn")`), one after another (see "Parallel jobs" in
+  [docs/gpec.md](docs/gpec.md#parallel-jobs)).
 - With the 3D model, `implementation='firedrake'` and `SCConfig(verbose=True)`, ESCAPE saves one
   diagnostic PNG per iteration to the working directory. With the default `verbose=False`, nothing
   is written.
@@ -117,21 +118,25 @@ Examples (each saves a plot of the profiles to `outputs/` in the working directo
   NSFsim history file (`examples/CENTAUR/centaur.h5`). CENTAUR has negative triangularity, for
   which ESCAPE gives unphysical results. This example only shows the data flow.
 
-### Ideal MHD stability
+### MHD stability (ideal and tearing)
 
 `plasma_limits.mhd_stability.GPEC_interface` is an in-memory interface to GPEC
-(GeneralizedPerturbedEquilibrium.jl, ideal MHD). For one equilibrium and one toroidal mode
-number n, GPEC calculates the energy delta_W of the least stable free-boundary mode, without a
-wall or with an ideal wall at a constant distance from the plasma (conformal wall). GPEC runs in
-the Python process through juliacall. The interface reads and writes no files.
+(GeneralizedPerturbedEquilibrium.jl). For one equilibrium and one toroidal mode number n, GPEC
+calculates the energy delta_W of the least stable free-boundary mode, without a wall or with an
+ideal wall at a constant distance from the plasma (conformal wall). For each rational surface
+q = m/n, it also gives the tearing stability index Delta'. When the state has kinetic profiles,
+it also gives the Glasser threshold Delta_crit of GPEC's SLAYER layer model and
+Delta_eff = Delta' - Delta_crit (both referenced to r_s). GPEC runs in the Python process through
+juliacall. The interface reads and writes no files.
 
 | Name | Purpose |
 |---|---|
-| `StabilityPlasmaState` | The equilibrium: psi(R, Z) [Wb/rad], psi at axis and boundary, Ip, and F, q, pressure on a uniform psi_N grid |
-| `GPECConfig` | n, wall, and the numerical settings of GPEC |
+| `StabilityPlasmaState` | The equilibrium: psi(R, Z) [Wb/rad], psi at axis and boundary, Ip, and F, q, pressure on a uniform psi_N grid; optional kinetic profiles (ne, Te, Ti, omega_E, Z_eff) for Delta_crit |
+| `GPECConfig` | n, wall, the numerical settings of GPEC, and the settings of the Delta_crit model |
 | `load_gpec`, `GPECModel` | Load GPEC once |
 | `run_gpec` | Run GPEC for one equilibrium; returns a `GPECResult` |
-| `GPECResult` | Verdict (`stable`, `unstable`, `inconclusive`), delta_W, beta_N, crossings of the fixed-boundary criterion, dominant poloidal mode number, numerical checks, warnings |
+| `GPECResult` | Verdict (`stable`, `unstable`, `inconclusive`), delta_W, beta_N, crossings of the fixed-boundary criterion, dominant poloidal mode number, numerical checks, rational surfaces, warnings |
+| `RationalSurface` | m, n, psi_N, q and r_s [m] of one rational surface, and its Delta', Delta_crit, Delta_eff |
 | `GPECRunError` | A failed run; it keeps the GPEC warnings |
 | `beta_limit`, `BetaLimit` | The first stable-to-unstable bracket of a scan and the beta_N at delta_W = 0 in it |
 
@@ -142,6 +147,9 @@ model = load_gpec()                                       # load once
 state = StabilityPlasmaState(R=..., Z=..., psi=..., ...)  # see the docstring for fields and units
 result = run_gpec(state, model, GPECConfig(wall="ideal_conformal"))
 print(result.stability, result.delta_W, result.beta_N)
+for surface in result.rational_surfaces:
+    print(surface.m, surface.n, surface.delta_prime_rs, surface.delta_crit, surface.delta_eff)
+print(result.surfaces(2, 1))                              # tuple of the 2/1 surfaces (two with reversed shear)
 ```
 
 Notes:
@@ -154,23 +162,26 @@ Notes:
   is older than 3.5, it uses Julia 1.11.
 - Import h5py before Julia starts (before `load_gpec` or `load_eped_model`). After Julia starts,
   h5py cannot load its HDF5 library.
-- Julia is not safe across `fork`. For parallel runs, start the processes with `spawn`.
+- Julia is not safe across `fork`. For parallel runs, start the processes with `spawn`; see
+  "Parallel jobs" in [docs/gpec.md](docs/gpec.md).
 - `GPECResult.provenance` gives the GPEC revision. Local changes in `dependencies/GPEC` show as
   `-dirty`.
-- A verdict is only for its n, wall and radial domain. See [docs/gpec.md](docs/gpec.md) for the
-  meaning and the limits of the result, and for reference values.
+- A verdict is only for its n, wall and radial domain. Delta' has no meaning at an
+  ideal-unstable point. See [docs/gpec.md](docs/gpec.md) for the meaning and the limits of the
+  result, and for reference values.
 
 Examples (no file is written):
 - [examples/GPEC_DIIID_history_example.py](examples/GPEC_DIIID_history_example.py): DIII-D
-  states from an NSFsim history file, without and with a wall.
-- [examples/GPEC_DIIID_geqdsk_example.py](examples/GPEC_DIIID_geqdsk_example.py): the same
-  equilibria from g-files.
+  states from an NSFsim history file, without and with a wall, with the 2/1 tearing values.
+- [examples/GPEC_DIIID_geqdsk_example.py](examples/GPEC_DIIID_geqdsk_example.py): DIII-D
+  states from TokaMaker g-files.
 - [examples/GPEC_DIIID_beta_scan_example.py](examples/GPEC_DIIID_beta_scan_example.py): the beta
   limit of the prepared DIII-D equilibrium families in `examples/DIIID/` (NSFsim and TokaMaker).
 - [examples/GPEC_DIIID_resolution_check_example.py](examples/GPEC_DIIID_resolution_check_example.py):
   the same limits with finer GPEC settings.
 - [examples/GPEC_TokaMaker_example.py](examples/GPEC_TokaMaker_example.py): pressure scans of
-  DIII-D 147131 with TokaMaker, without and with a wall, in memory. It needs TokaMaker
+  DIII-D 147131 with TokaMaker, without and with a wall, in memory, with the 2/1 tearing values
+  of the stable points. It needs TokaMaker
   (OpenFUSIONToolkit 26.9), which is in the optional dependency group `tokamaker`:
   `uv sync --group tokamaker`. An OpenFUSIONToolkit on `PYTHONPATH` comes before it.
 

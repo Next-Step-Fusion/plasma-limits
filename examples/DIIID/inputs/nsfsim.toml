@@ -1,118 +1,142 @@
 schema_version = 1
 id = "nsfsim"
 device = "DIII-D"
-source = "NSFsim d3d_basic prescribed-kinetics scan; distinct from EFIT #147131"
-constraints = "Fixed total plasma current and boundary mode; p-prime and FF-prime evolve, current-profile shape is not fixed. Existing generation diagnostics are retained."
-scan = "Scale deuteron and triton densities at fixed temperature profiles; ramp and settle each point."
+source = "NSFsim free-boundary beta scan of d3d_basic with iso-flux shape control; distinct from EFIT #147131"
+constraints = "Constant plasma current and E coil currents. The F coils hold the shape of the end of the hold phase."
+scan = "Scale deuteron and triton densities at fixed temperature profiles; one run per point: hold, ramp, settle. The history holds the last state of each run; its time_s is not the time of one discharge."
+history = "inputs/nsfsim/simulation_history.h5"
+sha256 = "191e709fe10b7da3715e3e2cc8f714f37a70f9a7b3b65b4ae527d9d38e2ffd9b"
 
+[generator]  # paths are in NSFsim-toolkit
+script = "examples/general/run_d3d_beta_scan.py"
+script_sha256 = "464e02ed315c3a78c5efc1f0a34afdde77060ff949c40a2025304195cd7d4c1b"
+controller = "src/nsf_sim_toolkit/control/isoflux_static.py"
+controller_sha256 = "1ed73b7429dace8dba98dd015b8cd240205470420e6797f58806d15a7ead830c"
+toolkit_commit = "4ce327b106af44b04738ad3e73d73370117854f5"
+toolkit_note = "At this commit the script is not committed. The controller is the version of NSFsim-toolkit PR #467 (commit 79625bd)."
+library_version = "2.0.4"
+device = "d3d/2024"
+experiment = "d3d_basic.yaml"
+
+[recipe]  # B_R = B_Z = 0 at the target X-point; the center of the target follows the magnetic axis
+dt_s = 0.0005
+hold_s = 0.02
+ramp_s = 0.02
+settle_s = 0.05
+n_boundary = 16
+isoflux_gains = [2.0, 2000.0]  # Kp, Ki
+shape_coils = ["F1A", "F2A", "F3A", "F4A", "F5A", "F6A", "F7A", "F8A", "F9A", "F1B", "F2B", "F3B", "F4B", "F5B", "F6B", "F7B", "F8B", "F9B"]
+
+# boundary_shift_mm: maximum distance of the separatrix from its shape at the end of the hold phase of the same run.
+# grad_shafranov_residual: relative RMS inside 90 % of the flux from the axis to psi_boundary.
 [[points]]
-id = "case_01"
+id = "step_00"
+step = 0
 multiplier = 1.0
-equilibrium = "inputs/nsfsim/case_01/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_01/kinetics.csv"
-producer_beta_n = 0.9825771081692
-sha256 = "400c9e2f2d605cbe832a67c98f7843f86de579ac82768224cfb08b21abd8d890"
+producer_beta_n = 0.9856451976132722
+boundary_shift_mm = 1.2617346172668251
+grad_shafranov_residual = 0.004457632509678839
 
 [[points]]
-id = "case_02"
-multiplier = 1.2857142857142858
-equilibrium = "inputs/nsfsim/case_02/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_02/kinetics.csv"
-producer_beta_n = 1.2731883494583807
-sha256 = "a82f58f07bd0c7227348cdd43fe545b8378d2576666105791c60e190f37e0bca"
+id = "step_01"
+step = 1
+multiplier = 1.3
+producer_beta_n = 1.291807665718092
+boundary_shift_mm = 1.53974251962457
+grad_shafranov_residual = 0.00443824181768551
 
 [[points]]
-id = "case_03"
-multiplier = 1.5714285714285714
-equilibrium = "inputs/nsfsim/case_03/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_03/kinetics.csv"
-producer_beta_n = 1.5681289645700889
-sha256 = "9e4daba0cac1d190667396161d4bb46c861165a8825f1f5b6ddd7191127865d0"
+id = "step_02"
+step = 2
+multiplier = 1.6
+producer_beta_n = 1.6027433992936433
+boundary_shift_mm = 1.7469245377765588
+grad_shafranov_residual = 0.004392222369681621
 
 [[points]]
-id = "case_04"
-multiplier = 1.8571428571428572
-equilibrium = "inputs/nsfsim/case_04/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_04/kinetics.csv"
-producer_beta_n = 1.8673271466861425
-sha256 = "c34f1140fc39209050669db2ec7e9dc7eb1cdda2cddeb9a41efc58f901d044e2"
+id = "step_03"
+step = 3
+multiplier = 1.9
+producer_beta_n = 1.9180979447609845
+boundary_shift_mm = 1.9619788026180285
+grad_shafranov_residual = 0.00431031353565004
 
 [[points]]
-id = "case_05"
-multiplier = 2.0
-equilibrium = "inputs/nsfsim/case_05/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_05/kinetics.csv"
-producer_beta_n = 2.0186520191035853
-sha256 = "8d782464971fa79436d611f8fac120c0e7e58ce3236d02e808cff412f3d50710"
-
-[[points]]
-id = "case_06"
-multiplier = 2.05
-equilibrium = "inputs/nsfsim/case_06/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_06/kinetics.csv"
-producer_beta_n = 2.0720435221612354
-sha256 = "2bd8906ac5ad1c6c2e22b12c3fdb46a4d58a1f488144cf99b076f74e0c39499b"
-
-[[points]]
-id = "case_07"
+id = "step_04"
+step = 4
 multiplier = 2.1
-equilibrium = "inputs/nsfsim/case_07/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_07/kinetics.csv"
-producer_beta_n = 2.1255309365134605
-sha256 = "c69f0f1a19f786170dcd3cc7181ce8c81517525f7e576f151b8fa0b79e746843"
+producer_beta_n = 2.1307109344088007
+boundary_shift_mm = 2.2003676397399676
+grad_shafranov_residual = 0.004222793428868295
 
 [[points]]
-id = "case_08"
-multiplier = 2.15
-equilibrium = "inputs/nsfsim/case_08/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_08/kinetics.csv"
-producer_beta_n = 2.179137315058679
-sha256 = "68ceafa5a94100fefc489845dacd95ed9edc22bdaa719c64657050898d5cc68b"
-
-[[points]]
-id = "case_09"
+id = "step_05"
+step = 5
 multiplier = 2.2
-equilibrium = "inputs/nsfsim/case_09/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_09/kinetics.csv"
-producer_beta_n = 2.2328711886926906
-sha256 = "a00671036346c9ee96c32bd355b5fcdd29371bfab01f0cff28c9063bb8729d12"
+producer_beta_n = 2.2377745268005107
+boundary_shift_mm = 2.4644370475390973
+grad_shafranov_residual = 0.004183576522869413
 
 [[points]]
-id = "case_10"
-multiplier = 2.25
-equilibrium = "inputs/nsfsim/case_10/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_10/kinetics.csv"
-producer_beta_n = 2.2867369307026544
-sha256 = "dbd9d06b7f371d2ce86b3a75022156c238fff332bf0646aaa203ebd0fc0d0c33"
-
-[[points]]
-id = "case_11"
+id = "step_06"
+step = 6
 multiplier = 2.3
-equilibrium = "inputs/nsfsim/case_11/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_11/kinetics.csv"
-producer_beta_n = 2.340737183585855
-sha256 = "09b1e049515359c05a90a847e298cbc2eaf3ab1729816ad18903287b13527173"
+producer_beta_n = 2.3453036724079124
+boundary_shift_mm = 2.7213671395613592
+grad_shafranov_residual = 0.004136100390286281
 
 [[points]]
-id = "case_12"
-multiplier = 2.35
-equilibrium = "inputs/nsfsim/case_12/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_12/kinetics.csv"
-producer_beta_n = 2.3948737403058282
-sha256 = "829f61eabcb5906c606054a9eb15b9886939e22441c15b7bd2903f86f73c1024"
-
-[[points]]
-id = "case_13"
+id = "step_07"
+step = 7
 multiplier = 2.4
-equilibrium = "inputs/nsfsim/case_13/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_13/kinetics.csv"
-producer_beta_n = 2.449147933016168
-sha256 = "49e4119e64914350adcda00d47b2a7d6174c9a472552c648477c129404467ebe"
+producer_beta_n = 2.45330213957057
+boundary_shift_mm = 2.9701150668317853
+grad_shafranov_residual = 0.004074779629639999
 
 [[points]]
-id = "case_14"
-multiplier = 2.45
-equilibrium = "inputs/nsfsim/case_14/equilibrium.geqdsk"
-kinetics = "inputs/nsfsim/case_14/kinetics.csv"
-producer_beta_n = 2.5035608276759085
-sha256 = "9459d7974032c928a81d62629174471a9dc6df0df5a9301a2312ac44b62e538a"
+id = "step_08"
+step = 8
+multiplier = 2.5
+producer_beta_n = 2.5617885559712423
+boundary_shift_mm = 3.2125496079161233
+grad_shafranov_residual = 0.004004180161100161
+
+[[points]]
+id = "step_09"
+step = 9
+multiplier = 2.58
+producer_beta_n = 2.6488631964561757
+boundary_shift_mm = 3.3999138492257988
+grad_shafranov_residual = 0.003939007345924508
+
+[[points]]
+id = "step_10"
+step = 10
+multiplier = 2.63
+producer_beta_n = 2.7034514392217335
+boundary_shift_mm = 3.515448909226899
+grad_shafranov_residual = 0.003913585911350525
+
+[[points]]
+id = "step_11"
+step = 11
+multiplier = 2.68
+producer_beta_n = 2.7581568592509087
+boundary_shift_mm = 3.6265323316983773
+grad_shafranov_residual = 0.0038775792238334547
+
+[[points]]
+id = "step_12"
+step = 12
+multiplier = 2.73
+producer_beta_n = 2.8129439207209077
+boundary_shift_mm = 3.7463769748970526
+grad_shafranov_residual = 0.003851414238972053
+
+[[points]]
+id = "step_13"
+step = 13
+multiplier = 2.78
+producer_beta_n = 2.867886598161748
+boundary_shift_mm = 3.858201972972814
+grad_shafranov_residual = 0.0038242115113202232
