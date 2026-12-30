@@ -13,7 +13,8 @@ DATA = Path(__file__).parent / "data" / "gpec"
 HISTORY = DATA / "simulation_history.h5"
 WALL = GPECConfig(wall="ideal_conformal")
 Q_FACTOR = 2.3  # history step 0: q95 4.36 -> 10.0, 11 rational surfaces (3/1 ... 13/1), no 2/1
-# GPEC v2.0.1-137-gd2b960296, Julia 1.11.9, 1 thread. n = 1, GPECConfig() and WALL.
+# GPEC v2.0.1-137-gd2b960296, Julia 1.11.9, 1 thread, Ubuntu 24.04, Intel Xeon E-2174G. n = 1, GPECConfig() and WALL.
+# Delta' changes much with very small changes of the input, so another machine can need new TEARING values.
 # Run -> (stability, internal_crossings, crossings, mode_m, delta_W, delta_W_plasma, beta_N, q0, psi_N_end)
 REFERENCE = {
     "history_0": ("stable", 0, (), 6, 0.5962115970169927, -6.103809000459207, 2.2407092838920857, 1.036989051373912,

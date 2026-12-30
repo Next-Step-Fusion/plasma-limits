@@ -62,12 +62,20 @@ def history_state(path, step=-1):
 
 
 def tearing_2_1(result):
-    """The text of the tearing values of the 2/1 surface; 'n/a' when the domain has no 2/1 surface (q0 > 2)."""
-    s = next((x for x in result.rational_surfaces if (x.m, x.n) == (2, 1)), None)
-    if s is None:
+    """The text of the tearing values of the 2/1 surface; 'n/a' when the domain has no 2/1 surface (q > 2 everywhere).
+
+    With two 2/1 surfaces (reversed shear), the text gives both, each with its psi_N.
+    """
+    surfaces = result.surfaces(2, 1)
+    if not surfaces:
         return "2/1 n/a"
-    values = {"delta_prime_rs": s.delta_prime_rs, "delta_crit": s.delta_crit, "delta_eff": s.delta_eff}
-    return "2/1 " + ", ".join(f"{name} {'n/a' if v is None else f'{v:+.2f}'}" for name, v in values.items())
+    texts = []
+    for s in surfaces:
+        place = f"2/1 at psi_N {s.psi_N:.3f}" if len(surfaces) > 1 else "2/1"
+        values = {"delta_prime_rs": s.delta_prime_rs, "delta_crit": s.delta_crit, "delta_eff": s.delta_eff}
+        texts.append(f"{place} " + ", ".join(f"{name} {'n/a' if v is None else f'{v:+.2f}'}"
+                                             for name, v in values.items()))
+    return "; ".join(texts)
 
 
 if __name__ == "__main__":

@@ -135,7 +135,7 @@ juliacall. The interface reads and writes no files.
 | `load_gpec`, `GPECModel` | Load GPEC once |
 | `run_gpec` | Run GPEC for one equilibrium; returns a `GPECResult` |
 | `GPECResult` | Verdict (`stable`, `unstable`, `inconclusive`), delta_W, beta_N, crossings of the fixed-boundary criterion, dominant poloidal mode number, numerical checks, rational surfaces, warnings |
-| `RationalSurface` | m, n, psi_N and q of one rational surface, and its Delta', Delta_crit, Delta_eff |
+| `RationalSurface` | m, n, psi_N, q and r_s [m] of one rational surface, and its Delta', Delta_crit, Delta_eff |
 | `GPECRunError` | A failed run; it keeps the GPEC warnings |
 | `beta_limit`, `BetaLimit` | The first stable-to-unstable bracket of a scan and the beta_N at delta_W = 0 in it |
 
@@ -148,6 +148,7 @@ result = run_gpec(state, model, GPECConfig(wall="ideal_conformal"))
 print(result.stability, result.delta_W, result.beta_N)
 for surface in result.rational_surfaces:
     print(surface.m, surface.n, surface.delta_prime_rs, surface.delta_crit, surface.delta_eff)
+print(result.surfaces(2, 1))                              # tuple of the 2/1 surfaces (two with reversed shear)
 ```
 
 Notes:

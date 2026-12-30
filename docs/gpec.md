@@ -48,19 +48,40 @@ solved domain, core to edge:
 
 - `delta_prime`: the tearing stability index Delta' of the surface, from the Riccati solve, per
   psi_N (the normalization of GPEC). Positive Delta' drives tearing. With `algorithm="Forward"`
-  GPEC gives no Delta', and the value is None.
-- `delta_prime_rs`: the same Delta', referenced to r_s (x = (r - r_s)/r_s). GPEC converts it with
-  the function of its own tearing solver.
+  GPEC gives no Delta', and the value is None. It is also None when GPEC's Delta' matrix does not
+  match the surface list; then `GPECResult.warnings` tells this.
+- `r_s`: the minor radius of the surface [m], from the equilibrium only:
+  r_s = sqrt(R_axis/pi * I), with I the integral of dA/R over the cross-section inside the surface.
+  See "The radius r_s" below.
+- `delta_prime_rs`: the same Delta', referenced to r_s (x = (r - r_s)/r_s). The interface converts
+  it with GPEC's formula: K^(2*alpha) * `delta_prime`, with K = r_s * dpsi_N/dr and alpha the
+  Mercier exponent. It needs only the equilibrium.
 - `delta_crit`: the Glasser threshold Delta_crit of GPEC's SLAYER inner-layer model
   (`GPECConfig.delta_crit_model`, `fitzpatrick` or `toroidal`), referenced to r_s.
 - `delta_eff = delta_prime_rs - delta_crit`. Positive means that the classical tearing mode is
-  unstable by the Glasser criterion.
+  unstable by the Glasser criterion, if `delta_crit` is not negative (see the limits below).
 
-The last three need the kinetic profiles of `StabilityPlasmaState` (`psi_N_kinetic`, `ne`, `Te`,
-`Ti`, `omega_E`, `Z_eff`); without them they are None. Do not subtract Delta_crit from the
-psi_N value `delta_prime`: the two values then have different references, and the sign of the
-difference can be wrong. The PR #2 notebook did this: at the TokaMaker point of the table below
-(no wall) it gives Delta_eff -9.77; per r_s it is -11.90.
+`delta_crit` and `delta_eff` need the kinetic profiles of `StabilityPlasmaState` (`psi_N_kinetic`,
+`ne`, `Te`, `Ti`, `omega_E`, `Z_eff`); without them they are None. `r_s` and `delta_prime_rs` do not
+need them. Do not subtract Delta_crit from the psi_N value `delta_prime`: the two values then have
+different references, and the sign of the difference can be wrong. The PR #2 notebook did this: at
+the TokaMaker point of the table below (no wall) it gives Delta_eff -9.77; per r_s it is -11.90.
+
+`result.surfaces(2, 1)` gives a tuple of the 2/1 surfaces, core to edge; it is empty if the solved
+domain has none. With reversed shear, q = m/n can occur at two psi_N, and the tuple then has two
+surfaces.
+
+The radius r_s:
+
+- If F is constant inside the surface, r_s is rho_tor = sqrt(Phi/(pi*B0)) for B0 = |F|/R_axis, with
+  Phi the toroidal flux. For B0 = |F|/R_ref, rho_tor = r_s * sqrt(R_ref/R_axis). A change of F with
+  psi_N makes these relations approximate. On the DIII-D cases (measured), r_s/rho_tor is
+  0.9956-1.0014 for B0 = F_edge/R_axis and 1.010-1.025 for B0 = F_edge/R_mean.
+- To find the surface on another radial grid, use `psi_N`.
+- `delta_prime_rs / r_s` is Delta' in 1/m only when alpha = 1/2 (zero pressure gradient).
+- r_s depends weakly on `GPECConfig.psilow`, because GPEC starts the flux integral there. On the
+  DIII-D cases (measured), r_s is low by 2.5e-5 to 1.8e-4 (relative) at the default 1e-4, and by
+  0.3-0.6 % at 1e-2.
 
 Limits of the tearing values:
 
@@ -77,30 +98,69 @@ Limits of the tearing values:
   finer GPEC grids do not make this smaller. Thus Delta' of these states is good to about 1 %.
   `GPEC_TokaMaker_example.py` runs TokaMaker on one thread, so that its output is the same in
   each run.
+- Delta' is sensitive to very small changes of the input. Measured on NSFsim history step 0 with q
+  scaled by 2.3 (a synthetic state), with relative white noise on one field and one run for each
+  case. Delta' (psi_N) of the 3/1 and 4/1 surfaces:
+
+  | Noise | Delta'(3/1) | Delta'(4/1) |
+  |---|---|---|
+  | none | 9.73 | 8.67 |
+  | psi, 1e-8 | 9.47 | 8.45 |
+  | psi, 1e-6 | 9.26 | 8.49 |
+  | pressure, 1e-6 | 9.66 | 8.44 |
+  | F, 1e-6 | -18.1 | 21.5 |
+
+  Noise of 1e-6 or 1e-2 on q has no effect, because GPEC does not read q.
+- The end of the solved domain moves in steps with the edge q (see "Radial domain and settings").
+  Thus the number of surfaces, delta_W and Delta' can jump between two time steps of a coupled run.
+- `fitzpatrick` Delta_crit is the finite-chi_perp form Delta_crit = -sqrt(2) * pi^1.5 * D_R / W_d,
+  with D_R = E + F + H^2 the resistive interchange index (F is here a coefficient of
+  Glasser-Greene-Johnson, not R*B_phi) and W_d the width, in units of r_s, where parallel and
+  perpendicular heat transport balance. For W_d, GPEC's source refers to Fitzpatrick, Phys. Plasmas
+  2, 825 (1995), Sec. VII, and to Fitzpatrick, Phys. Plasmas 32, 062509 (2025).
+- Delta_crit is negative when D_R > 0 (resistive interchange). Then Delta_eff can be positive also
+  when Delta' is negative, so Delta_eff > 0 alone does not show a tearing drive: look at the sign of
+  `delta_prime_rs`. Example: NSFsim history step 0, n = 3, surface 4/3: `delta_prime_rs` -7.23,
+  Delta_crit -12.40, Delta_eff +5.2.
+- Delta_eff < 0 does not mean that the surface is stable to neoclassical tearing modes: this model
+  has no bootstrap current drive.
 - `fitzpatrick` Delta_crit uses only n_e, T_e, Z_eff, the electron `chi_perp` and the geometry at
-  the surface. It does not use omega_E, and `ion_mass` has no effect. The NSFsim histories have no
-  rotation; the history reader sets omega_E to 0. Delta_crit changes with the model settings
-  `chi_perp` (one value for all surfaces) and Z_eff, and with the model: for NSFsim history step 0,
-  Delta_crit(2/1) is 27.66 (`fitzpatrick`) and 25.84 (`toroidal`).
+  the surface. `ion_mass` has no effect. The two models give different values: for NSFsim history
+  step 0, Delta_crit(2/1) is 27.66 (`fitzpatrick`) and 25.84 (`toroidal`).
+- Rotation does not enter Delta_crit or Delta_eff, with both models. `omega_E` is a required kinetic
+  profile, but only parts of GPEC that this interface does not call use it (for example, the tearing
+  growth rates). The NSFsim histories have no rotation; the history reader sets omega_E to 0.
 - Before it calculates Delta_crit, GPEC checks the layer model with the gradients of n_e, T_e and
   T_i. These checks can reject profiles that pass the checks of `StabilityPlasmaState`, for
-  example a hollow n_e with T_i that falls faster than T_e. Then the ideal result stays,
-  `delta_prime_rs`, `delta_crit` and `delta_eff` are None on all surfaces, and
-  `GPECResult.warnings` gives the reason. At profiles that are almost flat at a surface, round-off
-  decides if the checks pass. The `.kin` profiles of the TokaMaker example (with a pedestal) and
-  the NSFsim profiles pass at all points.
+  example a hollow n_e with T_i that falls faster than T_e. The checks are per surface: only a
+  rejected surface has no `delta_crit` and `delta_eff` (None). The ideal result, `delta_prime`,
+  `delta_prime_rs` and the other surfaces stay. `GPECResult.warnings` gives one text for each
+  rejected surface: `Delta_crit not computed at m/n: reason`. At profiles that are almost flat at
+  a surface, round-off decides if the checks pass. The `.kin` profiles of the TokaMaker example
+  (with a pedestal) and the NSFsim profiles pass at all points.
 - Delta_eff is not a growth rate. The diamagnetic and rotation effects of the layer and the
   coupling between surfaces are not included.
 
 ## Radial domain and settings
 
+GPEC computes its own q from psi(R, Z) and F. It does not read the `q` array of
+`StabilityPlasmaState`: `qlow`, `GPECResult.q0` and the surfaces refer to GPEC's q. A `q` array that
+does not match psi and F gives no warning; the surfaces can then be at another psi_N than in that
+array.
+
 The defaults of `GPECConfig` are the baseline settings of the DIII-D scans of PR #5, with Riccati
-integration and `singfac_min=1e-4` (the riccati preset of PR #5): adaptive radial grid with `psi_accuracy=1e-3`, `mtheta=514`, eight extra poloidal
-harmonics on each side, `psilow=1e-4`, `qlow=1.02`. Fixed values: `psihigh=0.995`, and the domain
-ends before the last rational surface near the edge (`rational_offset_fraction=0.2`). Thus the
-inner core (where q < `qlow`, if q0 < `qlow`) and the edge outside `psi_N_end` (about 0.983 for the
-DIII-D cases) are not solved and are not shown to be stable. `psi_N_start` and `psi_N_end` of the
-result give the solved domain.
+integration and `singfac_min=1e-4` (the riccati preset of PR #5): adaptive radial grid with
+`psi_accuracy=1e-3`, `mtheta=514`, eight extra poloidal harmonics on each side, `psilow=1e-4`,
+`qlow=1.02`.
+
+Fixed values: `psihigh=0.995` and `rational_offset_fraction=0.2`. The domain ends at
+q = (k + 0.2)/n, with k the largest integer for which this q is not above q(psi_N 0.995). Thus it
+ends a little outside the rational surface k/n, and a rational surface less than 0.2/n in q below
+the edge value is not included.
+
+The inner core (where q < `qlow`, if q0 < `qlow`) and the edge outside `psi_N_end` (for n = 1, about 0.983
+for the NSFsim cases and 0.985 to 0.995 for the TokaMaker cases) are not solved and are not shown to be
+stable. `psi_N_start` and `psi_N_end` of the result give the solved domain.
 
 The `GPECConfig` docstring gives two finer settings (fine, core) to check that a limit
 does not depend on the resolution.
@@ -135,6 +195,7 @@ GPEC `v2.0.1-137-gd2b960296`, Julia 1.11.9, n = 1, default settings, no wall unl
   the pressure fraction 2.2 (+0.155) is larger than at 2.0 (+0.111). At 2.2 the solved domain
   goes to psi_N 0.995 (0.985 at 2.0), and the dominant mode changes from m = 6 to m = 7. The
   notebook gives -0.016 at 2.2, thus its wall limit is 4.4 % below the limit of the example.
+
 Tearing values of the 2/1 surface (the NSFsim values are integration references at rel 1e-6;
 the TokaMaker values are at pressure fraction 1.00 of `GPEC_TokaMaker_example.py`):
 
@@ -160,5 +221,7 @@ the TokaMaker values are at pressure fraction 1.00 of `GPEC_TokaMaker_example.py
 - Kinetic effects on the ideal stability.
 - Tearing growth rates and real frequencies, toroidal inner-layer models (GGJ) and coupled
   rational surfaces.
+- Neoclassical tearing modes.
+- A chi_perp profile: `GPECConfig.chi_perp` is one value for all surfaces.
 - A wall from a machine contour (GPEC reads a wall contour only from a file).
 - A root search for the beta limit. The examples use fixed scans.

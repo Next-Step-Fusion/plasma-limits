@@ -1,4 +1,5 @@
 """The readers of the GPEC DIII-D examples on the data of tests/data/gpec/."""
+import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -70,13 +71,20 @@ def test_history_state_agrees_with_its_geqdsk(gpec_readers, step, case):
 
 
 def test_tearing_2_1_without_a_2_1_surface(gpec_readers):
-    surface_3_1 = RationalSurface(m=3, n=1, psi_N=0.27, q=3.0, delta_prime=9.7, delta_prime_rs=4.1, delta_crit=26.2,
-                                  delta_eff=-22.1)
-    assert gpec_readers.tearing_2_1(SimpleNamespace(rational_surfaces=(surface_3_1,))) == "2/1 n/a"
+    assert gpec_readers.tearing_2_1(SimpleNamespace(surfaces=lambda m, n: ())) == "2/1 n/a"
 
 
 def test_tearing_2_1(gpec_readers):
-    surface_2_1 = RationalSurface(m=2, n=1, psi_N=0.63, q=2.0, delta_prime=358.8, delta_prime_rs=315.37,
-                                  delta_crit=27.66, delta_eff=287.71)
-    text = gpec_readers.tearing_2_1(SimpleNamespace(rational_surfaces=(surface_2_1,)))
+    surface_2_1 = RationalSurface(m=2, n=1, psi_N=0.63, q=2.0, r_s=0.5, delta_prime=358.8,
+                                  delta_prime_rs=315.37, delta_crit=27.66, delta_eff=287.71)
+    text = gpec_readers.tearing_2_1(SimpleNamespace(surfaces=lambda m, n: {(2, 1): (surface_2_1,)}[m, n]))
     assert text == "2/1 delta_prime_rs +315.37, delta_crit +27.66, delta_eff +287.71"
+
+
+def test_tearing_2_1_with_two_2_1_surfaces(gpec_readers):
+    inner = RationalSurface(m=2, n=1, psi_N=0.217, q=2.0, r_s=0.3, delta_prime=0.1, delta_prime_rs=0.08,
+                            delta_crit=None, delta_eff=None)
+    outer = dataclasses.replace(inner, psi_N=0.624, delta_prime_rs=-13.35, delta_crit=20.0, delta_eff=-33.35)
+    text = gpec_readers.tearing_2_1(SimpleNamespace(surfaces=lambda m, n: (inner, outer)))
+    assert text == ("2/1 at psi_N 0.217 delta_prime_rs +0.08, delta_crit n/a, delta_eff n/a; "
+                    "2/1 at psi_N 0.624 delta_prime_rs -13.35, delta_crit +20.00, delta_eff -33.35")

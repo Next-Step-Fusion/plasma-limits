@@ -20,14 +20,15 @@ DIAGNOSTICS = dict(delta_W=0.5, delta_W_imag=1e-12, delta_W_plasma=-1.5, delta_W
                    poloidal_modes=35)
 
 
-def surface(m, psi_N, delta_prime, delta_prime_rs=None, delta_crit=None, delta_eff=None):
+def surface(m, psi_N, delta_prime, delta_prime_rs=None, delta_crit=None, delta_eff=None, r_s=0.5):
     """One entry of diagnostics.rational_surfaces, with numpy types."""
     values = dict(delta_prime=delta_prime, delta_prime_rs=delta_prime_rs, delta_crit=delta_crit, delta_eff=delta_eff)
     return SimpleNamespace(m=np.int64(m), n=np.int64(1), psi_N=np.float64(psi_N), q=np.float64(m),
+                           r_s=np.float64(r_s),
                            **{name: None if value is None else np.float64(value) for name, value in values.items()})
 
 
-SURFACES = (surface(2, 0.625, 358.8, 315.4, 27.7, 287.7), surface(3, 0.82, None, None, 23.4, None))
+SURFACES = (surface(2, 0.625, 358.8, 315.4, 27.7, 287.7), surface(3, 0.82, None, None, 23.4, None, r_s=0.6))
 KINETICS = dict(psi_N_kinetic=np.linspace(0.0, 1.0, 5), ne=np.linspace(1e20, 2e19, 5), Te=np.linspace(2.5, 0.1, 5),
                 Ti=np.linspace(2.0, 0.1, 5), omega_E=np.zeros(5), Z_eff=np.full(5, 1.5))
 
@@ -138,13 +139,12 @@ def test_crossings(state):
 def test_rational_surfaces(state):
     result = run_gpec(state, stub_model(answer()))
     assert result.rational_surfaces == (
-        RationalSurface(m=2, n=1, psi_N=0.625, q=2.0, delta_prime=358.8, delta_prime_rs=315.4, delta_crit=27.7,
-                        delta_eff=287.7),
-        RationalSurface(m=3, n=1, psi_N=0.82, q=3.0, delta_prime=None, delta_prime_rs=None, delta_crit=23.4,
-                        delta_eff=None))
+        RationalSurface(m=2, n=1, psi_N=0.625, q=2.0, r_s=0.5, delta_prime=358.8, delta_prime_rs=315.4,
+                        delta_crit=27.7, delta_eff=287.7),
+        RationalSurface(m=3, n=1, psi_N=0.82, q=3.0, r_s=0.6, delta_prime=None, delta_prime_rs=None,
+                        delta_crit=23.4, delta_eff=None))
     first, second = result.rational_surfaces
-    assert [type(value) for value in dataclasses.astuple(first)] == [int, int, float, float, float, float, float,
-                                                                    float]
+    assert [type(value) for value in dataclasses.astuple(first)] == [int, int] + [float] * 7
     assert type(second.delta_crit) is float
     assert (second.delta_prime, second.delta_prime_rs, second.delta_eff) == (None, None, None)
 
@@ -154,14 +154,14 @@ def test_rational_surfaces(state):
 def test_rational_surfaces_without_delta_prime(state, surfaces):
     result = run_gpec(state, stub_model(answer(rational_surfaces=surfaces)))
     assert [s.m for s in result.rational_surfaces] == [s.m for s in surfaces]
-    assert all(s.delta_prime is None for s in result.rational_surfaces)
+    assert all(s.delta_prime is None and s.r_s == 0.5 for s in result.rational_surfaces)
 
 
 def test_rational_surfaces_without_kinetic_profiles(state):
-    result = run_gpec(state, stub_model(answer(rational_surfaces=[surface(2, 0.625, 358.8)])))
+    result = run_gpec(state, stub_model(answer(rational_surfaces=[surface(2, 0.625, 358.8, 315.4)])))
     surface_2_1, = result.rational_surfaces
-    assert surface_2_1.delta_prime == 358.8
-    assert (surface_2_1.delta_prime_rs, surface_2_1.delta_crit, surface_2_1.delta_eff) == (None, None, None)
+    assert (surface_2_1.delta_prime, surface_2_1.delta_prime_rs) == (358.8, 315.4)
+    assert (surface_2_1.delta_crit, surface_2_1.delta_eff) == (None, None)
 
 
 def test_julia_error_raises_run_error_with_warnings(state):
@@ -189,9 +189,12 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W, delta
     first = result.rational_surfaces[0]
     assert first.delta_prime == pytest.approx(delta_prime_2_1, rel=1e-4)
     assert all(s.delta_crit is not None for s in result.rational_surfaces)
+    r_s = [s.r_s for s in result.rational_surfaces]
+    assert r_s == sorted(r_s) and r_s[0] > 0
     if step == 0:
         assert first.psi_N == pytest.approx(0.62530, abs=1e-4)
         assert first.q == pytest.approx(2.0, abs=1e-3)
+        assert first.r_s == pytest.approx(0.49259, rel=1e-4)
         assert first.delta_prime_rs == pytest.approx(315.37, rel=1e-3)
         assert first.delta_crit == pytest.approx(27.664, rel=1e-3)
         assert first.delta_eff == pytest.approx(first.delta_prime_rs - first.delta_crit, rel=1e-12)
@@ -204,9 +207,10 @@ def test_kinetic_profiles_change_no_ideal_result(gpec_model, gpec_readers):
     with_kinetics, without = run_gpec(state, gpec_model), run_gpec(no_kinetics, gpec_model)
     assert without.delta_W == with_kinetics.delta_W
     assert without.delta_W == pytest.approx(0.5962116, rel=1e-6)
-    assert [s.delta_prime for s in without.rational_surfaces] == [s.delta_prime
-                                                                 for s in with_kinetics.rational_surfaces]
-    assert all((s.delta_prime_rs, s.delta_crit, s.delta_eff) == (None, None, None) for s in without.rational_surfaces)
+    assert [(s.r_s, s.delta_prime, s.delta_prime_rs) for s in without.rational_surfaces] == [
+        (s.r_s, s.delta_prime, s.delta_prime_rs) for s in with_kinetics.rational_surfaces]
+    assert without.rational_surfaces[0].delta_prime_rs == pytest.approx(315.37, rel=1e-3)
+    assert all((s.delta_crit, s.delta_eff) == (None, None) for s in without.rational_surfaces)
 
 
 @pytest.mark.slow
@@ -220,6 +224,7 @@ def test_forward_gives_no_delta_prime(gpec_model, gpec_readers):
     result = run_gpec(gpec_readers.history_state(HISTORY, 0), gpec_model, GPECConfig(algorithm="Forward"))
     assert [(s.m, s.n) for s in result.rational_surfaces] == [(2, 1), (3, 1), (4, 1), (5, 1)]
     assert all((s.delta_prime, s.delta_prime_rs, s.delta_eff) == (None, None, None) for s in result.rational_surfaces)
+    assert result.rational_surfaces[0].r_s == pytest.approx(0.49259, rel=1e-4)
     assert result.rational_surfaces[0].delta_crit == pytest.approx(27.664, rel=1e-3)
 
 
@@ -227,15 +232,36 @@ def test_forward_gives_no_delta_prime(gpec_model, gpec_readers):
 def test_rejected_kinetic_profiles_keep_the_ideal_result(gpec_model, gpec_readers):
     state = gpec_readers.history_state(HISTORY, 0)
     x = state.psi_N_kinetic
-    # Hollow ne with a peaked Ti: GPEC's layer model gets a negative P_perp.
+    # Hollow ne with a peaked Ti: GPEC's layer checks fail at all surfaces.
     state = dataclasses.replace(state, ne=2e19 + 4e19 * x ** 2, Te=np.ones_like(x), Ti=2.0 - 1.9 * x)
     result = run_gpec(state, gpec_model)
     assert result.stability == "stable"
     assert result.delta_W == pytest.approx(0.5962116, rel=1e-6)
     assert result.rational_surfaces[0].delta_prime == pytest.approx(358.793, rel=1e-4)
-    assert all((s.delta_prime_rs, s.delta_crit, s.delta_eff) == (None, None, None) for s in result.rational_surfaces)
+    assert [s.delta_prime_rs for s in result.rational_surfaces] == pytest.approx([315.373, 129.319, 31.730, 20.118],
+                                                                                 rel=1e-4)
+    assert all((s.delta_crit, s.delta_eff) == (None, None) for s in result.rational_surfaces)
+    assert len(result.warnings) == 4
+    for warning, name in zip(result.warnings, ("2/1", "3/1", "4/1", "5/1")):
+        assert warning.startswith(f"Delta_crit not computed at {name}: ArgumentError")
+
+
+@pytest.mark.slow
+def test_profiles_rejected_at_one_surface(gpec_model, gpec_readers):
+    state = gpec_readers.history_state(HISTORY, 0)
+    x = state.psi_N_kinetic
+    # The pressure gradient is positive at 2/1 (psi_N 0.63) and negative at the other surfaces.
+    ne, T = 1e19 + 1e20 * x * (1.5 - x), 2.0 - 0.2 * x
+    result = run_gpec(dataclasses.replace(state, ne=ne, Te=T, Ti=T), gpec_model)
+    assert result.delta_W == pytest.approx(0.5962116, rel=1e-6)
+    first, *others = result.rational_surfaces
+    assert (first.delta_crit, first.delta_eff) == (None, None)
+    assert [s.delta_crit for s in others] == pytest.approx([26.417, 15.500, 6.909], rel=1e-3)
+    assert all(s.delta_eff == s.delta_prime_rs - s.delta_crit for s in others)
+    assert [s.delta_prime_rs for s in result.rational_surfaces] == pytest.approx([315.373, 129.319, 31.730, 20.118],
+                                                                                 rel=1e-4)
     warning, = result.warnings
-    assert warning.startswith("Delta_crit not computed: ArgumentError")
+    assert warning.startswith("Delta_crit not computed at 2/1: ArgumentError")
     assert "P_perp" in warning
 
 

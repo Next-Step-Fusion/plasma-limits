@@ -69,16 +69,21 @@ class StabilityPlasmaState:
             examples/DIIID/inputs/tokamaker (OFT 26.6.dev26), have F in
             single precision; OFT 26.9 writes it in double precision.
             This is not checked.
-        q: safety factor.
+        q: safety factor. Required, but it has no effect on the result: GPEC
+            computes its own q from psi and F. GPECResult.q0 and the psi_N
+            and q of RationalSurface come from GPEC's q.
         pressure: plasma pressure [Pa].
     Kinetic profiles (optional, for the tearing threshold):
-        With them, run_gpec also gives Delta' per r_s, Delta_crit and
-        Delta_eff of each rational surface (RationalSurface). Give all of
-        them or none. GPEC uses psi_N as their radial coordinate.
+        With them, run_gpec also gives Delta_crit and Delta_eff of each
+        rational surface (RationalSurface). Give all of them or none.
+        GPEC uses psi_N as their radial coordinate.
         Delta_crit uses the values of ne, Te and Z_eff at each surface.
         GPEC's checks of its layer model also use the gradients of ne, Te
-        and Ti, and can reject the profiles (see RationalSurface).
-        omega_E is not used.
+        and Ti, and can reject the profiles at a surface (see
+        RationalSurface).
+        Rotation does not enter Delta_crit or Delta_eff, with both models.
+        omega_E is required, but only parts of GPEC that this interface does
+        not call use it (for example, the tearing growth rates).
         psi_N_kinetic (n,): their psi_N grid. It increases strictly from 0
             to 1, with at least 4 points. It can be non-uniform.
         ne (n,): electron density [m^-3].
@@ -190,7 +195,7 @@ def _gpec_inputs(state):
 
 
 def _kinetic_inputs(state):
-    """The kinetic profiles of GPEC_bridge.jl (slayer_parameters) in GPEC's units, or None if the state has none."""
+    """The kinetic profiles of GPEC_bridge.jl (delta_crits) in GPEC's units, or None if the state has none."""
     if state.psi_N_kinetic is None:
         return None
     return {"psi": state.psi_N_kinetic, "n_e": state.ne,
@@ -435,32 +440,48 @@ class RationalSurface:
 
     m, n: poloidal and toroidal mode number.
     psi_N, q: place of the surface and q there.
+    r_s: minor radius of the surface [m], from the equilibrium only:
+        sqrt(R_axis/pi * I), with I the integral of dA/R over the
+        cross-section inside the surface. If F is constant there, r_s is
+        rho_tor = sqrt(Phi/(pi*B0)) for B0 = |F|/R_axis, with Phi the
+        toroidal flux [Wb]; for B0 = |F|/R_ref,
+        rho_tor = r_s * sqrt(R_ref/R_axis). A change of F with psi_N makes
+        these relations approximate. Use psi_N to find the surface on another
+        radial grid.
     delta_prime: tearing stability index Delta' (real part of the diagonal of
         GPEC's Delta' matrix), referenced to psi_N (GPEC's normalization).
         Positive drives tearing. None when GPEC gives no Delta' matrix (for
         example with algorithm 'Forward') or a matrix that does not match the
-        surface list.
-    delta_prime_rs: Delta' referenced to r_s: x = (r - r_s)/r_s, with
-        r_s = sqrt(2*psi_t/B0). GPEC converts it: K^(2*alpha) * delta_prime,
-        K = r_s * dpsi_N/dr, alpha the Mercier exponent.
+        surface list; GPECResult.warnings tells the second case.
+    delta_prime_rs: Delta' referenced to r_s: x = (r - r_s)/r_s, from the
+        equilibrium only. It is K^(2*alpha) * delta_prime,
+        K = r_s * dpsi_N/dr, alpha the Mercier exponent (GPEC's conversion).
+        delta_prime_rs / r_s is Delta' in 1/m when alpha = 1/2 (zero
+        pressure gradient). None when delta_prime is None.
     delta_crit: Glasser threshold Delta_crit of GPEC's SLAYER inner-layer
         model (GPECConfig.delta_crit_model), referenced to r_s.
     delta_eff: delta_prime_rs - delta_crit. Positive means that the classical
         tearing mode is unstable by the Glasser criterion (without the
-        diamagnetic and rotation effects of the layer).
+        diamagnetic and rotation effects of the layer). delta_crit is negative
+        when the resistive interchange index D_R > 0. Then delta_eff can be
+        positive also when Delta' is negative, so delta_eff > 0 alone does not
+        show a tearing drive: look at the sign of delta_prime_rs.
+        delta_eff < 0 does not mean stable to neoclassical tearing modes: the
+        model has no bootstrap drive.
     delta_prime, delta_prime_rs and delta_eff have no meaning at
     ideal-unstable points: Delta' passes through the ideal-kink pole.
-    delta_prime_rs, delta_crit and delta_eff are None for a state without
-    kinetic profiles. They are also None on all surfaces when GPEC cannot compute the layer parameters
-    (for example, it rejects the profiles); GPECResult.warnings then gives
-    the reason.
-    delta_prime_rs and delta_eff are also None when delta_prime is None.
+    delta_crit and delta_eff are None for a state without kinetic profiles.
+    They are also None on each surface where GPEC cannot compute the layer
+    parameters (for example, it rejects the profiles there); the other
+    surfaces keep their values, and GPECResult.warnings names the surface and
+    gives the reason. delta_eff is also None when delta_prime is None.
     """
 
     m: int
     n: int
     psi_N: float
     q: float
+    r_s: float
     delta_prime: float | None
     delta_prime_rs: float | None
     delta_crit: float | None
@@ -486,7 +507,7 @@ class GPECResult:
     crossings: (psi_N, q) of each counted crossing; GPEC gives psi_N to 3
         decimals.
     rational_surfaces: a RationalSurface for each rational surface of the
-        solved domain, core to edge.
+        solved domain, core to edge; surfaces(m, n) gives those of one m and n.
     Numerical checks (the verdict is inconclusive at 1e-3 or more):
         imag_energy_fraction: |imaginary part| of the energy over |plasma
             energy| + |vacuum energy|.
@@ -494,8 +515,10 @@ class GPECResult:
             the plasma and vacuum energy matrices.
     psi_N_start, psi_N_end: the radial domain that GPEC solved.
     radial_nodes, poloidal_modes: grid sizes.
-    warnings: the warning texts that GPEC gave in the run, and the reason
-        when Delta_crit is not computed.
+    warnings: the warning texts that GPEC gave in the run, one text for each
+        surface m/n where GPEC cannot compute Delta_crit from the kinetic
+        profiles ('Delta_crit not computed at m/n: reason'), and one when the
+        Delta' matrix does not match the surface list.
     provenance: GPEC revision, Julia version and threads.
     config: the GPECConfig of the run.
     """
@@ -531,6 +554,15 @@ class GPECResult:
         object.__setattr__(self, "warnings", tuple(self.warnings))
         object.__setattr__(self, "provenance", dict(self.provenance))
 
+    def surfaces(self, m, n):
+        """A tuple of each RationalSurface m/n of the solved domain, core to edge; empty if there is none.
+
+        With reversed shear, q = m/n can occur at two psi_N, thus there can be
+        two surfaces. All surfaces of a run have the toroidal mode number of
+        its config.
+        """
+        return tuple(s for s in self.rational_surfaces if (s.m, s.n) == (m, n))
+
     def to_dict(self):
         """The fields as a dict of deep copies, with config as a dict."""
         return dataclasses.asdict(self)
@@ -565,8 +597,9 @@ def run_gpec(state, model, config=GPECConfig()):
 
     Raises TypeError on arguments of a wrong type, before GPEC starts.
     Raises GPECRunError, with the GPEC warnings given so far, if GPEC fails.
-    If GPEC cannot compute the layer parameters (for example, it rejects
-    the kinetic profiles), the run does not fail (see RationalSurface).
+    If GPEC cannot compute the layer parameters of a surface (for example, it
+    rejects the kinetic profiles there), the run does not fail (see
+    RationalSurface).
     """
     if not isinstance(state, StabilityPlasmaState):
         raise TypeError(f"state must be a StabilityPlasmaState, got {type(state).__name__}")
@@ -590,7 +623,7 @@ def run_gpec(state, model, config=GPECConfig()):
     values["crossings"] = tuple((float(psi_N), float(q))
                                 for psi_N, q in zip(diagnostics.crossing_psi_N, diagnostics.crossing_q))
     values["rational_surfaces"] = tuple(
-        RationalSurface(m=int(s.m), n=int(s.n), psi_N=float(s.psi_N), q=float(s.q),
+        RationalSurface(m=int(s.m), n=int(s.n), psi_N=float(s.psi_N), q=float(s.q), r_s=float(s.r_s),
                         **{name: None if (v := getattr(s, name)) is None else float(v) for name in _TEARING_VALUES})
         for s in diagnostics.rational_surfaces)
     stability = _classify(**{name: values[name] for name in (

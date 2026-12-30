@@ -68,11 +68,40 @@ def test_bridge_returns_julia_error_as_text(gpec_model, gpec_readers):
 
 
 @pytest.mark.slow
-def test_bridge_returns_slayer_code_error_as_error(gpec_model, gpec_readers):
+@pytest.mark.parametrize("keyword, error_type", [({"no_such_keyword": 1.0}, "MethodError"),
+                                                 ({"mu_i": "x"}, "TypeError")])
+def test_bridge_returns_slayer_code_error_as_error(gpec_model, gpec_readers, keyword, error_type):
     state = gpec_readers.history_state(HISTORY, 0)
-    slayer_kw = {**GPECConfig()._slayer_keywords(), "no_such_keyword": 1.0}
+    slayer_kw = {**GPECConfig()._slayer_keywords(), **keyword}
     diagnostics, error, warnings = _evaluate(gpec_model, _gpec_inputs(state), GPECConfig(), _kinetic_inputs(state),
                                              slayer_kw)
     assert diagnostics is None
-    assert error.startswith("MethodError")
+    assert error.startswith(error_type)
     assert not any(w.startswith("Delta_crit not computed") for w in warnings)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size, delta_prime, warning_count", [(2, [10.0, 20.0], 0), (1, [None, None], 1),
+                                                              (None, [None, None], 0)],
+                         ids=["matching_matrix", "small_matrix", "no_matrix"])
+def test_bridge_delta_prime_matrix_size(gpec_model, size, delta_prime, warning_count):
+    # Two surfaces of an equilibrium with q = 2 and constant F: r_s = sqrt(psi_N) and K = 2 psi_N (psi_N >> 1e-4).
+    rational_surfaces = gpec_model.bridge.seval("""
+        function (size)
+            surface(m, psifac) = (m=[m], n=[1], psifac=psifac, q=2.0, restype=(E=0.0, F=0.0, H=0.0))
+            profiles = (xs=range(1e-4, 1.0, 400), q_spline=x -> 2.0, F_spline=x -> 2pi)
+            matrix = size === nothing ? nothing : (matrix=[10.0i * (i == j) + 0.0im for i in 1:size, j in 1:size],)
+            result = (equil=(params=(b0=1.0,), ro=1.0, psio=0.25, profiles=profiles),
+                      surfaces=[surface(2, 0.5), surface(3, 0.8)], delta_prime=matrix)
+            logger = RunLog()
+            surfaces = with_logger(() -> rational_surfaces(result, [nothing, nothing]), logger)
+            return surfaces, logger.messages
+        end""")
+    surfaces, warnings = rational_surfaces(size)
+    assert [s.delta_prime for s in surfaces] == delta_prime
+    assert [s.r_s for s in surfaces] == pytest.approx([0.5 ** 0.5, 0.8 ** 0.5], rel=1e-3)
+    factors = [None if s.delta_prime is None else s.delta_prime_rs / s.delta_prime for s in surfaces]
+    assert factors == ([None, None] if delta_prime[0] is None else pytest.approx([1.0, 1.6], rel=1e-3))
+    assert len(warnings) == warning_count
+    assert all(w == "Delta_prime not computed: GPEC gives a Delta' matrix for 1 of 2 rational surfaces"
+               for w in warnings)
