@@ -11,7 +11,7 @@ import pytest
 from plasma_limits.mhd_stability.GPEC_interface import (GPECConfig, GPECModel, GPECResult, GPECRunError,
                                                          RationalSurface, StabilityPlasmaState, _gpec_inputs, run_gpec)
 
-HISTORY = Path(__file__).parent / "data" / "gpec" / "simulation_history.h5"
+HISTORY = Path(__file__).parents[1] / "examples" / "DIIID" / "inputs" / "nsfsim" / "simulation_history.h5"
 TOKAMAKER_CASE_04 = (Path(__file__).parents[1] / "examples" / "DIIID" / "inputs" / "tokamaker" / "case_04"
                      / "equilibrium.geqdsk")
 PROVENANCE = {"gpec_revision": "v0-test", "julia_version": "1.11.9", "julia_threads": 1}
@@ -173,15 +173,16 @@ def test_julia_error_raises_run_error_with_warnings(state):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("step, stability, delta_W, delta_prime_2_1", [(0, "stable", 0.5962116, 358.793),
-                                                                      (1, "unstable", -1.6235375, -209.735)])
-def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W, delta_prime_2_1):
+@pytest.mark.parametrize("step, stability, mode_m, delta_W, delta_prime_2_1", [
+    (7, "stable", 5, 1.7724143, 56.302),
+    (13, "unstable", 6, -1.2123379, -241.184)])
+def test_history_cases(gpec_model, gpec_readers, step, stability, mode_m, delta_W, delta_prime_2_1):
     config = GPECConfig()
     result = run_gpec(gpec_readers.history_state(HISTORY, step), gpec_model, config)
     assert result.stability == stability
     assert result.delta_W == pytest.approx(delta_W, rel=1e-6)
     assert result.internal_crossings == 0 and result.crossings == ()
-    assert result.mode_m == 6
+    assert result.mode_m == mode_m
     assert result.delta_W_plasma + result.delta_W_vacuum == pytest.approx(result.delta_W, rel=1e-10)
     assert result.provenance == gpec_model.provenance
     assert dataclasses.asdict(result.config) == dataclasses.asdict(config)
@@ -192,55 +193,55 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, delta_W, delta
     assert all(s.delta_crit is not None for s in result.rational_surfaces)
     r_s = [s.r_s for s in result.rational_surfaces]
     assert r_s == sorted(r_s) and r_s[0] > 0
-    if step == 0:
-        assert first.psi_N == pytest.approx(0.62530, abs=1e-4)
+    if step == 7:
+        assert first.psi_N == pytest.approx(0.63062, abs=1e-4)
         assert first.q == pytest.approx(2.0, abs=1e-3)
-        assert first.r_s == pytest.approx(0.49259, rel=1e-4)
-        assert first.delta_prime_rs == pytest.approx(315.37, rel=1e-3)
-        assert first.delta_crit == pytest.approx(27.664, rel=1e-3)
+        assert first.r_s == pytest.approx(0.49937, rel=1e-4)
+        assert first.delta_prime_rs == pytest.approx(49.915, rel=1e-3)
+        assert first.delta_crit == pytest.approx(57.759, rel=1e-3)
         assert first.delta_eff == pytest.approx(first.delta_prime_rs - first.delta_crit, rel=1e-12)
 
 
 @pytest.mark.slow
 def test_kinetic_profiles_change_no_ideal_result(gpec_model, gpec_readers):
-    state = gpec_readers.history_state(HISTORY, 0)
+    state = gpec_readers.history_state(HISTORY, 7)
     no_kinetics = dataclasses.replace(state, psi_N_kinetic=None, ne=None, Te=None, Ti=None, omega_E=None, Z_eff=None)
     with_kinetics, without = run_gpec(state, gpec_model), run_gpec(no_kinetics, gpec_model)
     assert without.delta_W == with_kinetics.delta_W
-    assert without.delta_W == pytest.approx(0.5962116, rel=1e-6)
+    assert without.delta_W == pytest.approx(1.7724143, rel=1e-6)
     assert [(s.r_s, s.delta_prime, s.delta_prime_rs) for s in without.rational_surfaces] == [
         (s.r_s, s.delta_prime, s.delta_prime_rs) for s in with_kinetics.rational_surfaces]
-    assert without.rational_surfaces[0].delta_prime_rs == pytest.approx(315.37, rel=1e-3)
+    assert without.rational_surfaces[0].delta_prime_rs == pytest.approx(49.915, rel=1e-3)
     assert all((s.delta_crit, s.delta_eff) == (None, None) for s in without.rational_surfaces)
 
 
 @pytest.mark.slow
 def test_toroidal_delta_crit(gpec_model, gpec_readers):
-    result = run_gpec(gpec_readers.history_state(HISTORY, 0), gpec_model, GPECConfig(delta_crit_model="toroidal"))
-    assert result.rational_surfaces[0].delta_crit == pytest.approx(25.842, rel=1e-3)
+    result = run_gpec(gpec_readers.history_state(HISTORY, 7), gpec_model, GPECConfig(delta_crit_model="toroidal"))
+    assert result.rational_surfaces[0].delta_crit == pytest.approx(52.609, rel=1e-3)
 
 
 @pytest.mark.slow
 def test_forward_gives_no_delta_prime(gpec_model, gpec_readers):
-    result = run_gpec(gpec_readers.history_state(HISTORY, 0), gpec_model, GPECConfig(algorithm="Forward"))
+    result = run_gpec(gpec_readers.history_state(HISTORY, 7), gpec_model, GPECConfig(algorithm="Forward"))
     assert [(s.m, s.n) for s in result.rational_surfaces] == [(2, 1), (3, 1), (4, 1), (5, 1)]
     assert all((s.delta_prime, s.delta_prime_rs, s.delta_eff) == (None, None, None) for s in result.rational_surfaces)
-    assert result.rational_surfaces[0].r_s == pytest.approx(0.49259, rel=1e-4)
-    assert result.rational_surfaces[0].delta_crit == pytest.approx(27.664, rel=1e-3)
+    assert result.rational_surfaces[0].r_s == pytest.approx(0.49937, rel=1e-4)
+    assert result.rational_surfaces[0].delta_crit == pytest.approx(57.759, rel=1e-3)
 
 
 @pytest.mark.slow
 def test_rejected_kinetic_profiles_keep_the_ideal_result(gpec_model, gpec_readers):
-    state = gpec_readers.history_state(HISTORY, 0)
+    state = gpec_readers.history_state(HISTORY, 7)
     x = state.psi_N_kinetic
     # Hollow ne with a peaked Ti: GPEC's layer checks fail at all surfaces.
     state = dataclasses.replace(state, ne=2e19 + 4e19 * x ** 2, Te=np.ones_like(x), Ti=2.0 - 1.9 * x)
     result = run_gpec(state, gpec_model)
     assert result.stability == "stable"
-    assert result.delta_W == pytest.approx(0.5962116, rel=1e-6)
-    assert result.rational_surfaces[0].delta_prime == pytest.approx(358.793, rel=1e-4)
-    assert [s.delta_prime_rs for s in result.rational_surfaces] == pytest.approx([315.373, 129.319, 31.730, 20.118],
-                                                                                 rel=1e-4)
+    assert result.delta_W == pytest.approx(1.7724143, rel=1e-6)
+    assert result.rational_surfaces[0].delta_prime == pytest.approx(56.302, rel=1e-4)
+    assert [s.delta_prime_rs for s in result.rational_surfaces] == pytest.approx(
+        [49.915, 13.957, -11.095, -23.102], rel=1e-4)
     assert all((s.delta_crit, s.delta_eff) == (None, None) for s in result.rational_surfaces)
     assert len(result.warnings) == 4
     for warning, name in zip(result.warnings, ("2/1", "3/1", "4/1", "5/1")):
@@ -249,18 +250,18 @@ def test_rejected_kinetic_profiles_keep_the_ideal_result(gpec_model, gpec_reader
 
 @pytest.mark.slow
 def test_profiles_rejected_at_one_surface(gpec_model, gpec_readers):
-    state = gpec_readers.history_state(HISTORY, 0)
+    state = gpec_readers.history_state(HISTORY, 7)
     x = state.psi_N_kinetic
     # The pressure gradient is positive at 2/1 (psi_N 0.63) and negative at the other surfaces.
     ne, T = 1e19 + 1e20 * x * (1.5 - x), 2.0 - 0.2 * x
     result = run_gpec(dataclasses.replace(state, ne=ne, Te=T, Ti=T), gpec_model)
-    assert result.delta_W == pytest.approx(0.5962116, rel=1e-6)
+    assert result.delta_W == pytest.approx(1.7724143, rel=1e-6)
     first, *others = result.rational_surfaces
     assert (first.delta_crit, first.delta_eff) == (None, None)
-    assert [s.delta_crit for s in others] == pytest.approx([26.417, 15.500, 6.909], rel=1e-3)
+    assert [s.delta_crit for s in others] == pytest.approx([36.343, 19.649, 8.020], rel=1e-3)
     assert all(s.delta_eff == s.delta_prime_rs - s.delta_crit for s in others)
-    assert [s.delta_prime_rs for s in result.rational_surfaces] == pytest.approx([315.373, 129.319, 31.730, 20.118],
-                                                                                 rel=1e-4)
+    assert [s.delta_prime_rs for s in result.rational_surfaces] == pytest.approx(
+        [49.915, 13.957, -11.095, -23.102], rel=1e-4)
     warning, = result.warnings
     assert warning.startswith("Delta_crit not computed at 2/1: ArgumentError")
     assert "P_perp" in warning
@@ -281,7 +282,7 @@ def test_crossing_location(gpec_model, gpec_readers):
 
 @pytest.mark.slow
 def test_first_run_after_load_is_compiled(gpec_model, gpec_readers):
-    state = gpec_readers.history_state(HISTORY, 1)
+    state = gpec_readers.history_state(HISTORY, 13)
     times = []
     for _ in range(2):
         start = time.perf_counter()
@@ -292,8 +293,8 @@ def test_first_run_after_load_is_compiled(gpec_model, gpec_readers):
 
 @pytest.mark.slow
 def test_earlier_runs_do_not_change_a_result(gpec_model, gpec_readers):
-    state = gpec_readers.history_state(HISTORY, 1)
+    state = gpec_readers.history_state(HISTORY, 13)
     before = run_gpec(state, gpec_model).to_dict()
-    run_gpec(gpec_readers.geqdsk_state(HISTORY.with_name("case_14.geqdsk")), gpec_model)
+    run_gpec(gpec_readers.geqdsk_state(TOKAMAKER_CASE_04), gpec_model)
     run_gpec(state, gpec_model, GPECConfig(wall="ideal_conformal"))
     assert run_gpec(state, gpec_model).to_dict() == before

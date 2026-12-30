@@ -173,8 +173,8 @@ Notes:
 Examples (no file is written):
 - [examples/GPEC_DIIID_history_example.py](examples/GPEC_DIIID_history_example.py): DIII-D
   states from an NSFsim history file, without and with a wall, with the 2/1 tearing values.
-- [examples/GPEC_DIIID_geqdsk_example.py](examples/GPEC_DIIID_geqdsk_example.py): the same
-  equilibria from g-files.
+- [examples/GPEC_DIIID_geqdsk_example.py](examples/GPEC_DIIID_geqdsk_example.py): DIII-D
+  states from TokaMaker g-files.
 - [examples/GPEC_DIIID_beta_scan_example.py](examples/GPEC_DIIID_beta_scan_example.py): the beta
   limit of the prepared DIII-D equilibrium families in `examples/DIIID/` (NSFsim and TokaMaker).
 - [examples/GPEC_DIIID_resolution_check_example.py](examples/GPEC_DIIID_resolution_check_example.py):

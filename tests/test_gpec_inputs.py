@@ -7,7 +7,7 @@ import pytest
 from plasma_limits.mhd_stability.GPEC_interface import (GPECConfig, StabilityPlasmaState, _gpec_inputs,
                                                          _kinetic_inputs)
 
-HISTORY = Path(__file__).parent / "data" / "gpec" / "simulation_history.h5"
+HISTORY = Path(__file__).parents[1] / "examples" / "DIIID" / "inputs" / "nsfsim" / "simulation_history.h5"
 KEYS = {"R", "Z", "psi", "psi_axis", "psi_boundary", "ip", "psi_1d", "f", "pressure", "q"}
 
 
@@ -45,12 +45,12 @@ def _evaluate(model, inputs, config, kinetics=None, slayer_kw=None):
 
 
 @pytest.mark.slow
-def test_bridge_on_history_step_0(gpec_model, gpec_readers):
-    diagnostics, error, warnings = _evaluate(gpec_model, _gpec_inputs(gpec_readers.history_state(HISTORY, 0)),
+def test_bridge_on_history_step_7(gpec_model, gpec_readers):
+    diagnostics, error, warnings = _evaluate(gpec_model, _gpec_inputs(gpec_readers.history_state(HISTORY, 7)),
                                              GPECConfig())
     assert error is None, error
-    assert diagnostics.delta_W == pytest.approx(0.596212, rel=1e-5)
-    assert diagnostics.beta_N == pytest.approx(2.2407093, rel=1e-7)
+    assert diagnostics.delta_W == pytest.approx(1.772414, rel=1e-5)
+    assert diagnostics.beta_N == pytest.approx(2.5606182, rel=1e-7)
     assert diagnostics.internal_crossings == 0
     assert all(np.isfinite(float(getattr(diagnostics, name))) for name in (
         "delta_W_imag", "q0", "imag_energy_fraction", "plasma_asymmetry", "vacuum_asymmetry",
@@ -60,7 +60,7 @@ def test_bridge_on_history_step_0(gpec_model, gpec_readers):
 
 @pytest.mark.slow
 def test_bridge_returns_julia_error_as_text(gpec_model, gpec_readers):
-    inputs = _gpec_inputs(gpec_readers.history_state(HISTORY, 0))
+    inputs = _gpec_inputs(gpec_readers.history_state(HISTORY, 7))
     inputs["q"] = inputs["q"][:-1]
     diagnostics, error, warnings = _evaluate(gpec_model, inputs, GPECConfig())
     assert diagnostics is None
@@ -71,7 +71,7 @@ def test_bridge_returns_julia_error_as_text(gpec_model, gpec_readers):
 @pytest.mark.parametrize("keyword, error_type", [({"no_such_keyword": 1.0}, "MethodError"),
                                                  ({"mu_i": "x"}, "TypeError")])
 def test_bridge_returns_slayer_code_error_as_error(gpec_model, gpec_readers, keyword, error_type):
-    state = gpec_readers.history_state(HISTORY, 0)
+    state = gpec_readers.history_state(HISTORY, 7)
     slayer_kw = {**GPECConfig()._slayer_keywords(), **keyword}
     diagnostics, error, warnings = _evaluate(gpec_model, _gpec_inputs(state), GPECConfig(), _kinetic_inputs(state),
                                              slayer_kw)

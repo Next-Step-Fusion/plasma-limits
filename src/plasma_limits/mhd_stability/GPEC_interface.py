@@ -343,7 +343,7 @@ class GPECConfig:
 _GPEC_PACKAGE = "GeneralizedPerturbedEquilibrium"
 _GPEC_UUID = "462872dd-e066-4d2e-b993-6468b5239634"
 _BRIDGE_FILE = Path(__file__).with_name("GPEC_bridge.jl")
-_WARM_UP_FILE = Path(__file__).with_name("warm_up_state.npz")  # case_08 of tests/data/gpec; kinetics of history step 0
+_WARM_UP_FILE = Path(__file__).with_name("warm_up_state.npz")  # step 7 of the NSFsim history in examples/DIIID
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)

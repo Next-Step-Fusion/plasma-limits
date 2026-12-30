@@ -1,4 +1,4 @@
-"""GPEC runs on the DIII-D data of tests/data/gpec/ against stored reference values."""
+"""GPEC runs on the DIII-D data of examples/DIIID/ against stored reference values."""
 import dataclasses
 from pathlib import Path
 
@@ -9,61 +9,60 @@ from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, run_gpec
 
 pytestmark = pytest.mark.integration
 
-DATA = Path(__file__).parent / "data" / "gpec"
-HISTORY = DATA / "simulation_history.h5"
+INPUTS = Path(__file__).parents[1] / "examples" / "DIIID" / "inputs"
+HISTORY = INPUTS / "nsfsim" / "simulation_history.h5"
 WALL = GPECConfig(wall="ideal_conformal")
-Q_FACTOR = 2.3  # history step 0: q95 4.36 -> 10.0, 11 rational surfaces (3/1 ... 13/1), no 2/1
+Q_FACTOR = 2.32  # history step 7: q95 4.31 -> 10.0, 11 rational surfaces (3/1 ... 13/1), no 2/1
 # GPEC v2.0.1-137-gd2b960296, Julia 1.11.9, 1 thread, Ubuntu 24.04, Intel Xeon E-2174G. n = 1, GPECConfig() and WALL.
-# Delta' changes much with very small changes of the input, so another machine can need new TEARING values.
-# Run -> (stability, internal_crossings, crossings, mode_m, delta_W, delta_W_plasma, beta_N, q0, psi_N_end)
+# Very small changes of the input move delta_W by 1e-5 and Delta' by more, so another machine can need new values.
+# Run -> (stability, internal_crossings, mode_m, delta_W, delta_W_plasma, beta_N, q0, psi_N_end)
 REFERENCE = {
-    "history_0": ("stable", 0, (), 6, 0.5962115970169927, -6.103809000459207, 2.2407092838920857, 1.036989051373912,
-                  0.983194265866596),
-    "history_1": ("unstable", 0, (), 6, -1.623537520631848, -12.487233258400082, 2.2969805782675863,
-                  1.0359416740950913, 0.983194306007334),
-    "case_08": ("stable", 0, (), 6, 0.5965585390017871, -6.102384928461676, 2.2407097783498022, 1.036988867880797,
-                0.9831942653747039),
-    "case_09": ("unstable", 0, (), 6, -1.6227288822804957, -12.485434288070453, 2.2969810416718683,
-                1.0359414892652568, 0.9831943053288483),
-    "case_14": ("unstable", 1, ((0.838, 2.964544835416979),), 5, 2.189552657318809, 1.5474500288813984,
-                2.581241645334368, 1.0306223907435468, 0.9831946161931324),
-    "history_0_wall": ("stable", 0, (), 5, 1.6037325597022616, -1.458229740310897, 2.2407092838920857,
-                       1.036989051373912, 0.983194265866596),
-    "history_1_wall": ("stable", 0, (), 6, 0.6173074010662586, -7.594254062589175, 2.2969805782675863,
-                       1.0359416740950913, 0.983194306007334),
-    "history_0_q_scaled": ("stable", 0, (), 13, 0.8213098194639511, 0.5589154719669897, 0.9742211933265551,
-                           2.387435443423292, 0.9916185468175991),
+    "step_07": ("stable", 0, 5, 1.7724143126172076, -0.6474470564958082, 2.5606182266988844, 1.053258975007122,
+                0.9816669076784219),
+    "step_13": ("unstable", 0, 6, -1.2123378975318304, -13.31034297861507, 2.9878134803944576, 1.0614668711572948,
+                0.9794708595613777),
+    "step_07_wall": ("stable", 0, 5, 2.0566755351985693, 0.8275529010583148, 2.5606182266988844, 1.053258975007122,
+                     0.9816669076784219),
+    "step_13_wall": ("stable", 0, 6, 1.3983962100656457, -4.676102890891148, 2.9878134803944576, 1.0614668711572948,
+                     0.9794708595613777),
+    "step_07_q_scaled": ("stable", 0, 13, 0.845820352634193, 0.6043028037498167, 1.103714748758577, 2.455957522449624,
+                         0.9911808136733188),
+    "case_04": ("stable", 0, 6, 0.1965221311995476, -3.2901017147564278, 2.1329940561868104, 1.0534172705940257,
+                0.989407249467752),
+    "case_06": ("unstable", 0, 6, -0.19207662261881148, -4.281238943401529, 2.492242806889825, 1.035363095116329,
+                0.987943920394965),
 }
 # Run -> one (m, n, delta_prime, delta_prime_rs, delta_crit, delta_eff) per rational surface, core to edge.
-# history_1 is ideal unstable: its Delta' values have no physical meaning, they only catch numerical changes.
+# step_13 is ideal unstable: its Delta' values have no physical meaning, they only catch numerical changes.
+# None: not checked. Delta' of 3/1 and 4/1 in the q-scaled run changes by its own size with noise of 1e-12 on psi.
 TEARING = {
-    "history_0": [(2, 1, 358.7932643280092, 315.3733992010571, 27.664372464313928, 287.70902673674317),
-                  (3, 1, 137.65936991472097, 129.31855517481574, 23.372445531316302, 105.94610964349944),
-                  (4, 1, 36.66357372494329, 31.73032062796874, 12.269560382031612, 19.46076024593713),
-                  (5, 1, 26.229266668522087, 20.117631921862216, 4.783496199858114, 15.334135722004103)],
-    "history_1": [(2, 1, -209.73504590389894, -184.41478725765475, 27.704305550714288, -212.11909280836903),
-                  (3, 1, -85.85914809424048, -80.65310071045343, 23.86582307094816, -104.51892378140158),
-                  (4, 1, -57.8097566457115, -50.02716673481508, 12.582903934946524, -62.610070669761605),
-                  (5, 1, -91.23786828210027, -69.97507568146878, 4.91217403094167, -74.88724971241045)],
-    "history_0_wall": [(2, 1, 96.9970329668995, 85.25880232584976, 27.664372464313928, 57.59442986153583),
-                       (3, 1, 28.827557246688173, 27.08088853428892, 23.372445531316302, 3.7084430029726185),
-                       (4, 1, -11.356790071360678, -9.82868154021894, 12.269560382031612, -22.09824192225055),
-                       (5, 1, -35.84852372623255, -27.49552301178106, 4.783496199858114, -32.279019211639174)],
-    "history_1_wall": [(2, 1, 467.3359877676048, 410.91686127409696, 27.704305550714288, 383.21255572338265),
-                       (3, 1, 154.55314885936372, 145.18185838962614, 23.86582307094816, 121.31603531867799),
-                       (4, 1, 36.084907025589416, 31.227006739413056, 12.582903934946524, 18.644102804466534),
-                       (5, 1, 17.94035831200563, 13.759395679365635, 4.91217403094167, 8.847221648423965)],
-    "history_0_q_scaled": [(3, 1, 9.727381943159799, 4.09685267153933, 26.21313958482797, -22.11628691328864),
-                           (4, 1, 8.669409397977745, 6.747435129159776, 37.218939771665354, -30.47150464250558),
-                           (5, 1, -4.8359127357254295, -4.398926870226212, 36.211508723119984, -40.610435593346196),
-                           (6, 1, -14.409294716091182, -13.611932746536754, 31.283054991870436, -44.89498773840719),
-                           (7, 1, -24.924916764062985, -23.35715986369457, 25.225171366858014, -48.58233123055258),
-                           (8, 1, -38.13653853269014, -34.69787117710596, 19.355971221330833, -54.05384239843679),
-                           (9, 1, -57.58915470359629, -50.288132855148156, 14.06999196275078, -64.35812481789894),
-                           (10, 1, -88.35619919739204, -73.51953638456166, 9.674718102182021, -83.19425448674369),
-                           (11, 1, -146.87663554158476, -115.8591911451691, 6.374166086038231, -122.23335723120734),
-                           (12, 1, -253.34621305663862, -188.76272595424413, 3.955618864114517, -192.71834481835864),
-                           (13, 1, -313.5437582116914, -220.02462647047088, 2.3308279895030166, -222.35545445997388)],
+    "step_07": [(2, 1, 56.30159771940729, 49.914850761372335, 57.759101618604156, -7.84425085723182),
+                (3, 1, 14.87644168385522, 13.956610264867376, 32.15104591055841, -18.194435645691033),
+                (4, 1, -12.901932649059745, -11.094514937476836, 15.657133715370055, -26.75164865284689),
+                (5, 1, -30.14619153783302, -23.102124867262866, 5.60748612231431, -28.709610989577175)],
+    "step_13": [(2, 1, -241.18445583369737, -214.3881614536961, 69.21254256128623, -283.60070401498234),
+                (3, 1, -98.76482255079742, -92.46114822100748, 38.67890964079505, -131.14005786180252),
+                (4, 1, -69.73105745200894, -59.723090992204206, 19.55399325067639, -79.27708424288059),
+                (5, 1, -91.24463073815244, -69.7451362571687, 7.432090796212129, -77.17722705338082)],
+    "step_07_wall": [(2, 1, 32.33757806014917, 28.669264252516612, 57.759101618604156, -29.089837366087544),
+                     (3, 1, 3.7114932822044047, 3.4820064059146976, 32.15104591055841, -28.669039504643713),
+                     (4, 1, -19.467308487532453, -16.74015441579122, 15.657133715370055, -32.397288131161275),
+                     (5, 1, -38.97630431845516, -29.868961991412913, 5.60748612231431, -35.47644811372722)],
+    "step_13_wall": [(2, 1, 146.5446476025614, 130.26311111880293, 69.21254256128623, 61.0505685575167),
+                     (3, 1, 42.175086517441734, 39.48325755070685, 38.67890964079505, 0.8043479099118045),
+                     (4, 1, -3.3459018331096146, -2.8656900803105683, 19.55399325067639, -22.419683330986956),
+                     (5, 1, -19.304744664027538, -14.75606878026929, 7.432090796212129, -22.188159576481418)],
+    "step_07_q_scaled": [(3, 1, None, None, 108.72207213357629, None),
+                         (4, 1, None, None, 82.92536141890392, None),
+                         (5, 1, -10.625936182676089, -9.761653290844434, 60.988648641962655, -70.75030193280709),
+                         (6, 1, -18.1984268019606, -17.29927418875132, 45.21483774671676, -62.51411193546808),
+                         (7, 1, -27.855070438214383, -26.094847849713215, 34.4707310725023, -60.56557892221552),
+                         (8, 1, -39.69731264937842, -36.003616123388085, 25.799429853050714, -61.803045976438796),
+                         (9, 1, -56.38001957046735, -49.07982015368403, 18.4538864728031, -67.53370662648713),
+                         (10, 1, -79.98900511645174, -66.48373518433004, 12.530112430340681, -79.01384761467072),
+                         (11, 1, -121.27862804452167, -95.89197826685866, 8.036627210177569, -103.92860547703623),
+                         (12, 1, -192.05959111478978, -144.0548803385822, 4.774729486345614, -148.82960982492781),
+                         (13, 1, -217.1745782735752, -154.18568748518976, 2.5200009263656957, -156.70568841155546)],
 }
 
 
@@ -78,11 +77,11 @@ def scale_q(state, factor):
 
 def reference_runs(readers):
     """Run name -> (state, config) of the REFERENCE and TEARING runs."""
-    runs = {f"history_{step}": (readers.history_state(HISTORY, step), GPECConfig()) for step in (0, 1)}
-    runs.update({case: (readers.geqdsk_state(DATA / f"{case}.geqdsk"), GPECConfig())
-                 for case in ("case_08", "case_09", "case_14")})
-    runs.update({f"history_{step}_wall": (readers.history_state(HISTORY, step), WALL) for step in (0, 1)})
-    runs["history_0_q_scaled"] = (scale_q(readers.history_state(HISTORY, 0), Q_FACTOR), GPECConfig())
+    runs = {f"step_{step:02d}": (readers.history_state(HISTORY, step), GPECConfig()) for step in (7, 13)}
+    runs.update({f"step_{step:02d}_wall": (readers.history_state(HISTORY, step), WALL) for step in (7, 13)})
+    runs["step_07_q_scaled"] = (scale_q(readers.history_state(HISTORY, 7), Q_FACTOR), GPECConfig())
+    runs.update({case: (readers.geqdsk_state(INPUTS / "tokamaker" / case / "equilibrium.geqdsk"), GPECConfig())
+                 for case in ("case_04", "case_06")})
     return runs
 
 
@@ -99,11 +98,9 @@ def results(gpec_model, gpec_readers, tmp_path_factory):
 
 @pytest.mark.parametrize("name", REFERENCE)
 def test_reference(results, name):
-    stability, count, crossings, mode_m, *values = REFERENCE[name]
+    stability, count, mode_m, *values = REFERENCE[name]
     result = results[0][name]
     assert (result.stability, result.internal_crossings, result.mode_m) == (stability, count, mode_m)
-    assert [psi_N for psi_N, _ in result.crossings] == [psi_N for psi_N, _ in crossings]
-    assert [q for _, q in result.crossings] == pytest.approx([q for _, q in crossings], rel=1e-6)
     assert (result.delta_W, result.delta_W_plasma, result.beta_N, result.q0, result.psi_N_end) == pytest.approx(
         values, rel=1e-6)
 
@@ -113,29 +110,15 @@ def test_tearing_reference(results, name):
     surfaces = results[0][name].rational_surfaces
     assert [(s.m, s.n) for s in surfaces] == [(m, n) for m, n, *_ in TEARING[name]]
     for s, (m, n, *values) in zip(surfaces, TEARING[name]):
-        assert (s.delta_prime, s.delta_prime_rs, s.delta_crit, s.delta_eff) == pytest.approx(values, rel=1e-6), (m, n)
+        for field, value in zip(("delta_prime", "delta_prime_rs", "delta_crit", "delta_eff"), values):
+            assert value is None or getattr(s, field) == pytest.approx(value, rel=1e-6), (m, n, field)
 
 
-@pytest.mark.parametrize("step, case", [(0, "case_08"), (1, "case_09")])
-def test_history_equals_geqdsk(results, step, case):
-    history, gfile = results[0][f"history_{step}"], results[0][case]
-    assert history.stability == gfile.stability
-    assert history.delta_W == pytest.approx(gfile.delta_W, rel=1e-3)
-    for name in ("beta_N", "q0", "psi_N_start", "psi_N_end"):
-        assert getattr(history, name) == pytest.approx(getattr(gfile, name), rel=1e-5), name
-
-
-@pytest.mark.parametrize("step", [0, 1])
+@pytest.mark.parametrize("step", [7, 13])
 def test_wall_raises_delta_W(results, step):
-    no_wall, wall = results[0][f"history_{step}"], results[0][f"history_{step}_wall"]
+    no_wall, wall = results[0][f"step_{step:02d}"], results[0][f"step_{step:02d}_wall"]
     assert wall.delta_W > no_wall.delta_W
     assert wall.stability == "stable"
-
-
-def test_internal_crossing_is_unstable_with_positive_delta_W(results):
-    result = results[0]["case_14"]
-    assert result.internal_crossings > 0 and result.delta_W > 0
-    assert result.stability == "unstable"
 
 
 def test_no_files_in_working_directory(results):

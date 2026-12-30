@@ -1,11 +1,12 @@
 """Find the ideal n = 1 no-wall beta limit of the prepared DIII-D scans with the in-memory GPEC interface.
 
 The script runs every point of the two equilibrium families in DIIID/
-(NSFsim: 14 points, TokaMaker: 8 points) in the scan order of their manifests,
-without a wall. beta_limit gives the first stable-to-unstable bracket of each
-family and the zero of delta_W in it. For the unstable point of the bracket,
-or for the point where the scan stopped, the script tells why the point is
-unstable. No file is written. The run takes about 5 minutes.
+(NSFsim: 14 points of one history file, TokaMaker: 8 g-files) in the scan
+order of their manifests, without a wall. beta_limit gives the first
+stable-to-unstable bracket of each family and the zero of delta_W in it. For
+the unstable point of the bracket, or for the point where the scan stopped,
+the script tells why the point is unstable. No file is written. The run takes
+about 6 minutes.
 
 Needs GPEC (git submodule dependencies/GPEC). Run from the repository root:
     uv run python examples/GPEC_DIIID_beta_scan_example.py
@@ -14,6 +15,7 @@ import tomllib
 from pathlib import Path
 
 from GPEC_DIIID_geqdsk_example import geqdsk_state
+from GPEC_DIIID_history_example import history_state
 from plasma_limits.mhd_stability.GPEC_interface import beta_limit, load_gpec, run_gpec
 
 DIIID_DIR = Path(__file__).parent / "DIIID"
@@ -30,19 +32,31 @@ def instability_reason(result):
             f"delta_W plasma {result.delta_W_plasma:+.3f}, vacuum {result.delta_W_vacuum:+.3f}")
 
 
+def scan_points(family):
+    """The points of one family in scan order, as a list of (id, multiplier, StabilityPlasmaState)."""
+    manifest = tomllib.loads((DIIID_DIR / "inputs" / f"{family}.toml").read_text())
+    points = []
+    for point in manifest["points"]:
+        if "history" in manifest:
+            state = history_state(DIIID_DIR / manifest["history"], point["step"])
+        else:
+            state = geqdsk_state(DIIID_DIR / point["equilibrium"])
+        points.append((point["id"], point["multiplier"], state))
+    return points
+
+
 def scan(family, model):
     """Run all points of one family and print one line per point and the beta limit.
 
-    Returns the manifest points and the BetaLimit.
+    Returns the points of scan_points and the BetaLimit.
     """
-    manifest = tomllib.loads((DIIID_DIR / "inputs" / f"{family}.toml").read_text())
-    ids = [point["id"] for point in manifest["points"]]
+    points = scan_points(family)
+    ids = [point_id for point_id, _, _ in points]
     results = []
-    for point in manifest["points"]:
-        state = geqdsk_state(DIIID_DIR / point["equilibrium"])
+    for point_id, multiplier, state in points:
         result = run_gpec(state, model)
         results.append(result)
-        print(f"{family} {point['id']} x{point['multiplier']:.3f}: {result.stability}, "
+        print(f"{family} {point_id} x{multiplier:.3f}: {result.stability}, "
               f"delta_W {result.delta_W:+.4f}, beta_N {result.beta_N:.4f}, "
               f"crossings {result.internal_crossings}, m {result.mode_m}", flush=True)
 
@@ -57,7 +71,7 @@ def scan(family, model):
         print(f"{family} limit: {limit.status} at {ids[i]}; {ids[i]}: {instability_reason(results[i])}")
     else:
         print(f"{family} limit: {limit.status}")
-    return manifest["points"], limit
+    return points, limit
 
 
 if __name__ == "__main__":

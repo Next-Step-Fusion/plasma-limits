@@ -12,7 +12,7 @@ This project is dedicated for tokamak plasma limits for advanced scenario develo
 - examples/DIIID - DIII-D input data of the GPEC examples (prepared NSFsim and TokaMaker equilibrium families, TokaMaker inputs of shot 147131)
 - dependencies/ESCAPE - ESCAPE pedestal model (git submodule, upstream jlabbate15/ESCAPE)
 - dependencies/GPEC - GPEC ideal MHD code, Julia package (git submodule, upstream OpenFUSIONToolkit/GPEC); do not change its files
-- tests/ - pytest tests; tests/data/ holds the reference data (tests/data/gpec/ for GPEC); markers `slow` and `integration` select the runs with Julia
+- tests/ - pytest tests; tests/data/ holds the reference data of ESCAPE; the GPEC tests use the data in examples/DIIID; markers `slow` and `integration` select the runs with Julia
 - docs/ - user docs of the interfaces (escape.md, gpec.md)
 - TASK.md - plan, decisions and task progress. Local only, do not commit
 

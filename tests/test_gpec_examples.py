@@ -20,7 +20,7 @@ def _submodule_status():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name, prefix, verdicts", [("history", "step ", ["stable", "unstable", "stable"]),
-                                                    ("geqdsk", "case_", ["stable", "unstable", "unstable"])])
+                                                    ("geqdsk", "case_", ["stable", "unstable"])])
 def test_example_runs(tmp_path, name, prefix, verdicts):
     status_before = _submodule_status()
     run = subprocess.run([sys.executable, str(EXAMPLES_DIR / f"GPEC_DIIID_{name}_example.py")], cwd=tmp_path,
@@ -40,9 +40,9 @@ def test_beta_scan_example(tmp_path):
     assert run.returncode == 0, run.stderr[-3000:]
     limits = {match[1]: (float(match[2]), match[3], match[4]) for match in
               re.finditer(r"^(\w+) limit: beta_N ([\d.]+), between (\w+) and (\w+);", run.stdout, re.MULTILINE)}
-    # PR #5 at GPEC f3dac441 (tests/data/gpec/reference/summary.json)
     assert limits.keys() == {"nsfsim", "tokamaker"}
-    assert limits["nsfsim"] == (pytest.approx(2.255849, rel=1e-2), "case_08", "case_09")
+    assert limits["nsfsim"] == (pytest.approx(2.891940, rel=1e-2), "step_11", "step_12")
+    # PR #5 at GPEC f3dac441
     assert limits["tokamaker"] == (pytest.approx(2.325320, rel=1e-2), "case_05", "case_06")
     assert list(tmp_path.iterdir()) == []
     assert _submodule_status() == status_before

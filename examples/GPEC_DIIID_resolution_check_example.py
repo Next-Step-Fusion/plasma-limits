@@ -12,8 +12,7 @@ Needs GPEC (git submodule dependencies/GPEC). Run from the repository root:
 """
 import dataclasses
 
-from GPEC_DIIID_beta_scan_example import DIIID_DIR, scan
-from GPEC_DIIID_geqdsk_example import geqdsk_state
+from GPEC_DIIID_beta_scan_example import scan
 from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, beta_limit, load_gpec, run_gpec
 
 SPREAD_TOLERANCE = 0.01  # relative spread of the limits that passes the check
@@ -28,12 +27,11 @@ def check_configs():
 def resolution_check(family, points, baseline, model):
     """Run the bracket points with each check config and print the limits, their spread and the status."""
     bracket_points = [points[i] for i in baseline.points]
-    states = [geqdsk_state(DIIID_DIR / point["equilibrium"]) for point in bracket_points]
     limits = [baseline.beta_N]
     for name, config in check_configs().items():
-        results = [run_gpec(state, model, config) for state in states]
-        for point, result in zip(bracket_points, results):
-            print(f"{family} {name} {point['id']}: {result.stability}, delta_W {result.delta_W:+.4f}, "
+        results = [run_gpec(state, model, config) for _, _, state in bracket_points]
+        for (point_id, _, _), result in zip(bracket_points, results):
+            print(f"{family} {name} {point_id}: {result.stability}, delta_W {result.delta_W:+.4f}, "
                   f"beta_N {result.beta_N:.4f}", flush=True)
         limit = beta_limit([r.beta_N for r in results], [r.delta_W for r in results], [r.stability for r in results],
                            [r.internal_crossings for r in results])

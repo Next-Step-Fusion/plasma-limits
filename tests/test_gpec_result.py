@@ -7,7 +7,7 @@ import pytest
 
 from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, GPECResult, GPECRunError, RationalSurface, _classify
 
-# Check values of a clean, stable run (case_08).
+# Check values of a clean, stable run.
 STABLE = dict(delta_W=0.596, delta_W_imag=-1e-13, beta_N=2.24, imag_energy_fraction=1e-13,
               plasma_asymmetry=1e-12, vacuum_asymmetry=0.0, internal_crossings=0)
 

@@ -1,12 +1,11 @@
 """Run GPEC on DIII-D equilibria from an NSFsim history file with the in-memory interface (n = 1).
 
-history_state reads one time step of the history file
-tests/data/gpec/simulation_history.h5. The script runs time steps 0 and 1
-(case_08 and case_09 of the DIII-D scan) without a wall, and step 1 with an
-ideal conformal wall. Each result line also gives the tearing values of the
-2/1 surface (Delta' per r_s, Delta_crit, Delta_eff); they have no meaning on
-an unstable line. No file is written. GPEC_DIIID_geqdsk_example.py reads the
-same equilibria from g-files.
+history_state reads one time step of an NSFsim history file. The script runs
+steps 7 and 13 of the DIII-D beta scan in DIIID/inputs/nsfsim/ without a wall,
+and step 13 with an ideal conformal wall. Each result line also gives the
+tearing values of the 2/1 surface (Delta' per r_s, Delta_crit, Delta_eff);
+they have no meaning on an unstable line. No file is written.
+GPEC_DIIID_geqdsk_example.py reads equilibria from g-files.
 
 h5py must be imported before Julia starts (load_gpec, load_eped_model): after
 that, h5py can't load its HDF5 library.
@@ -21,7 +20,7 @@ import numpy as np
 
 from plasma_limits.mhd_stability.GPEC_interface import GPECConfig, StabilityPlasmaState, load_gpec, run_gpec
 
-HISTORY_FILE = Path(__file__).parents[1] / "tests" / "data" / "gpec" / "simulation_history.h5"
+HISTORY_FILE = Path(__file__).parent / "DIIID" / "inputs" / "nsfsim" / "simulation_history.h5"
 
 
 def history_state(path, step=-1):
@@ -32,22 +31,28 @@ def history_state(path, step=-1):
     EQDSK header stay in the frame of the NSFsim library, where Ip > 0; GPEC
     does not use the sign of psi or q.
 
+    All profiles end at NSFsim's boundary psi_boundary, the surface at
+    psi_N = 0.995 of the separatrix, thus the state also ends there.
+    The last point of psi_profile is on this boundary, but its value is
+    psi_separatrix, thus psi_N_kinetic is psi_profile normalized with its own
+    first and last value.
+
     NSFsim gives the kinetic profiles on 24 rho_tor points, with psi_profile
-    [Wb] at these points: densities in 1e19 m^-3, temperatures in eV.
-    psi_N_kinetic comes from psi_profile. NSFsim gives no rotation, thus
-    omega_E is zero.
+    [Wb] at these points: densities in 1e19 m^-3, temperatures in eV. NSFsim
+    gives no rotation, thus omega_E is zero.
     """
     with h5py.File(path, "r") as f:
         s = {key: value[step] for key, value in f["history/state"].items()}
 
-    psi_N = (s["psi_profile"] - s["psi_axis"]) / (s["psi_separatrix"] - s["psi_axis"])
+    psi_profile = s["psi_profile"]
+    psi_N = (psi_profile - psi_profile[0]) / (psi_profile[-1] - psi_profile[0])
 
     return StabilityPlasmaState(
         R=s["x_psi"],
         Z=s["y_psi"],
         psi=s["psi"].T / (2 * np.pi),  # (R, Z) -> (Z, R), Wb -> Wb/rad
         psi_axis=s["psi_axis"] / (2 * np.pi),
-        psi_boundary=s["psi_separatrix"] / (2 * np.pi),  # psi_boundary in the file is the psi_N = 0.995 surface
+        psi_boundary=s["psi_boundary"] / (2 * np.pi),
         Ip=s["plasma_current"],
         F=s["eqdsk_data_fpol_out"],  # on a uniform psi_N grid (eqdsk_data_psix_out)
         q=s["eqdsk_data_qpsi_out"],
@@ -80,7 +85,7 @@ def tearing_2_1(result):
 
 if __name__ == "__main__":
     model = load_gpec()
-    runs = [(0, GPECConfig()), (1, GPECConfig()), (1, GPECConfig(wall="ideal_conformal"))]
+    runs = [(7, GPECConfig()), (13, GPECConfig()), (13, GPECConfig(wall="ideal_conformal"))]
     for step, config in runs:
         state = history_state(HISTORY_FILE, step)
         result = run_gpec(state, model, config)

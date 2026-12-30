@@ -32,9 +32,8 @@ To tell why a point is unstable, `GPECResult` also gives:
   free-boundary mode, and that share;
 - `delta_W_plasma`, `delta_W_vacuum`: the plasma and vacuum parts of delta_W.
 
-In the DIII-D examples, the unstable points without crossings have a free-boundary n = 1 mode with
-m = 6 to 8. In the cases that were checked, this m is above q at the end of the domain (5.2): an
-external kink.
+In the two prepared DIII-D families, the unstable points have a free-boundary n = 1 mode with m = 6.
+This m is above q at the end of the domain (5.2): an external kink.
 
 `beta_limit` uses the sign of delta_W between two points of a scan. It stops the scan at an
 `inconclusive` point (`blocked_by_failed_screening`) and at a crossing
@@ -76,7 +75,7 @@ The radius r_s:
 - If F is constant inside the surface, r_s is rho_tor = sqrt(Phi/(pi*B0)) for B0 = |F|/R_axis, with
   Phi the toroidal flux. For B0 = |F|/R_ref, rho_tor = r_s * sqrt(R_ref/R_axis). A change of F with
   psi_N makes these relations approximate. On the DIII-D cases (measured), r_s/rho_tor is
-  0.9956-1.0014 for B0 = F_edge/R_axis and 1.010-1.025 for B0 = F_edge/R_mean.
+  0.995-1.003 for B0 = F_edge/R_axis and 1.010-1.036 for B0 = F_edge/R_mean.
 - To find the surface on another radial grid, use `psi_N`.
 - `delta_prime_rs / r_s` is Delta' in 1/m only when alpha = 1/2 (zero pressure gradient).
 - r_s depends weakly on `GPECConfig.psilow`, because GPEC starts the flux integral there. On the
@@ -98,18 +97,19 @@ Limits of the tearing values:
   finer GPEC grids do not make this smaller. Thus Delta' of these states is good to about 1 %.
   `GPEC_TokaMaker_example.py` runs TokaMaker on one thread, so that its output is the same in
   each run.
-- Delta' is sensitive to very small changes of the input. Measured on NSFsim history step 0 with q
-  scaled by 2.3 (a synthetic state), with relative white noise on one field and one run for each
-  case. Delta' (psi_N) of the 3/1 and 4/1 surfaces:
+- Delta' is sensitive to very small changes of the input. Measured on NSFsim history step 7, with
+  relative white noise on one field and one run for each case. Delta' (psi_N) of the 2/1 and 3/1
+  surfaces:
 
-  | Noise | Delta'(3/1) | Delta'(4/1) |
+  | Noise | Delta'(2/1) | Delta'(3/1) |
   |---|---|---|
-  | none | 9.73 | 8.67 |
-  | psi, 1e-8 | 9.47 | 8.45 |
-  | psi, 1e-6 | 9.26 | 8.49 |
-  | pressure, 1e-6 | 9.66 | 8.44 |
-  | F, 1e-6 | -18.1 | 21.5 |
+  | none | 56.30 | 14.88 |
+  | psi, 1e-8 | 56.22 | 14.86 |
+  | psi, 1e-6 | 56.23 | 14.86 |
+  | F, 1e-6 | 58.07 | 17.09 |
 
+  Some states are much more sensitive. In the same state with q scaled by 2.32 (a synthetic state),
+  noise of 1e-8 on psi changes Delta'(3/1), near the axis, from 520 to 147.
   Noise of 1e-6 or 1e-2 on q has no effect, because GPEC does not read q.
 - The end of the solved domain moves in steps with the edge q (see "Radial domain and settings").
   Thus the number of surfaces, delta_W and Delta' can jump between two time steps of a coupled run.
@@ -120,13 +120,12 @@ Limits of the tearing values:
   2, 825 (1995), Sec. VII, and to Fitzpatrick, Phys. Plasmas 32, 062509 (2025).
 - Delta_crit is negative when D_R > 0 (resistive interchange). Then Delta_eff can be positive also
   when Delta' is negative, so Delta_eff > 0 alone does not show a tearing drive: look at the sign of
-  `delta_prime_rs`. Example: NSFsim history step 0, n = 3, surface 4/3: `delta_prime_rs` -7.23,
-  Delta_crit -12.40, Delta_eff +5.2.
+  `delta_prime_rs`.
 - Delta_eff < 0 does not mean that the surface is stable to neoclassical tearing modes: this model
   has no bootstrap current drive.
 - `fitzpatrick` Delta_crit uses only n_e, T_e, Z_eff, the electron `chi_perp` and the geometry at
   the surface. `ion_mass` has no effect. The two models give different values: for NSFsim history
-  step 0, Delta_crit(2/1) is 27.66 (`fitzpatrick`) and 25.84 (`toroidal`).
+  step 7, Delta_crit(2/1) is 57.76 (`fitzpatrick`) and 52.61 (`toroidal`).
 - Rotation does not enter Delta_crit or Delta_eff, with both models. `omega_E` is a required kinetic
   profile, but only parts of GPEC that this interface does not call use it (for example, the tearing
   growth rates). The NSFsim histories have no rotation; the history reader sets omega_E to 0.
@@ -158,7 +157,7 @@ q = (k + 0.2)/n, with k the largest integer for which this q is not above q(psi_
 ends a little outside the rational surface k/n, and a rational surface less than 0.2/n in q below
 the edge value is not included.
 
-The inner core (where q < `qlow`, if q0 < `qlow`) and the edge outside `psi_N_end` (for n = 1, about 0.983
+The inner core (where q < `qlow`, if q0 < `qlow`) and the edge outside `psi_N_end` (for n = 1, 0.979 to 0.988
 for the NSFsim cases and 0.985 to 0.995 for the TokaMaker cases) are not solved and are not shown to be
 stable. `psi_N_start` and `psi_N_end` of the result give the solved domain.
 
@@ -219,12 +218,12 @@ GPEC `v2.0.1-137-gd2b960296`, Julia 1.11.9, n = 1, default settings, no wall unl
 
 | Case | beta_N limit | Bracket (beta_N) | Earlier value |
 |---|---|---|---|
-| NSFsim DIII-D family (`examples/DIIID/`) | 2.2558 | 2.2407 – 2.2970 | 2.2558 (PR #5, GPEC `f3dac441`) |
-| TokaMaker 147131 family (`examples/DIIID/`) | 2.3253 | 2.3129 – 2.4922 | 2.3253 (PR #5) |
+| NSFsim DIII-D family (`examples/DIIID/`) | 2.8919 | 2.8747 – 2.9312 | — |
+| TokaMaker 147131 family (`examples/DIIID/`) | 2.3253 | 2.3129 – 2.4922 | 2.3253 (PR #5, GPEC `f3dac441`) |
 | TokaMaker 147131, `GPEC_TokaMaker_example.py`, no wall | 2.3253 | 2.3129 – 2.4922 | 2.34 (PR #2 notebook) |
 | same, ideal conformal wall, standoff 0.5 | 3.6102 | 3.4696 – 3.7783 | 3.45 (PR #2 notebook) |
 
-- With the fine and core settings, the two family limits change by less than 0.1 %
+- With the fine and core settings, the two family limits change by less than 0.2 %
   (`GPEC_DIIID_resolution_check_example.py`).
 - The example uses OpenFUSIONToolkit 26.9 from PyPI (dependency group `tokamaker`). Its no-wall
   scan and the prepared TokaMaker family (TokaMaker 26.6.dev26) are the same pressure scan of the
@@ -242,13 +241,13 @@ the TokaMaker values are at pressure fraction 1.00 of `GPEC_TokaMaker_example.py
 
 | Case | Delta' (psi_N) | Delta' (r_s) | Delta_crit | Delta_eff | PR #2 notebook: Delta', Delta_crit |
 |---|---|---|---|---|---|
-| NSFsim history step 0, no wall | 358.79 | 315.37 | 27.66 | 287.71 | — |
-| same, ideal conformal wall | 97.00 | 85.26 | 27.66 | 57.59 | — |
+| NSFsim history step 7, no wall | 56.30 | 49.91 | 57.76 | -7.84 | — |
+| same, ideal conformal wall | 32.34 | 28.67 | 57.76 | -29.09 | — |
 | TokaMaker 147131, no wall | 9.68 | 8.02 | 19.92 | -11.90 | 10.16, 19.93 |
 | same, ideal conformal wall | 6.11 | 5.06 | 19.92 | -14.86 | 6.42, 19.93 |
 
-- NSFsim history step 0 is near the ideal no-wall limit, thus its Delta' is large. Its other
-  surfaces and step 1 are in `tests/test_gpec_integration.py` (`TEARING`).
+- The other surfaces of NSFsim history step 7, and step 13, are in `tests/test_gpec_integration.py`
+  (`TEARING`).
 - At the stable points of the two TokaMaker scans, Delta' differs from the notebook by up to 5 %
   (7 % at fraction 1.46, next to the no-wall limit); Delta_crit agrees to about 0.01. The
   notebook used a g-file with F in single precision, a fixed grid of 257 points and another GPEC
