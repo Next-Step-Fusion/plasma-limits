@@ -69,9 +69,11 @@ class StabilityPlasmaState:
             examples/DIIID/inputs/tokamaker (OFT 26.6.dev26), have F in
             single precision; OFT 26.9 writes it in double precision.
             This is not checked.
-        q: safety factor. Required, but it has no effect on the result: GPEC
+        q: safety factor, with any sign. Required, but only for a check: GPEC
             computes its own q from psi and F. GPECResult.q0 and the psi_N
-            and q of RationalSurface come from GPEC's q.
+            and q of RationalSurface come from GPEC's q. If |q| differs from
+            GPEC's q by more than 1 % at psi_N 0.05 to 0.90,
+            GPECResult.warnings tells this; the other results do not change.
         pressure: plasma pressure [Pa].
     Kinetic profiles (optional, for the tearing threshold):
         With them, run_gpec also gives Delta_crit and Delta_eff of each
@@ -536,8 +538,9 @@ class GPECResult:
     radial_nodes, poloidal_modes: grid sizes.
     warnings: the warning texts that GPEC gave in the run, one text for each
         surface m/n where GPEC cannot compute Delta_crit from the kinetic
-        profiles ('Delta_crit not computed at m/n: reason'), and one when the
-        Delta' matrix does not match the surface list.
+        profiles ('Delta_crit not computed at m/n: reason'), one when the
+        Delta' matrix does not match the surface list, and one when the q of
+        the state does not match GPEC's q (see StabilityPlasmaState).
     provenance: GPEC revision, Julia version and threads.
     config: the GPECConfig of the run.
     """

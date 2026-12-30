@@ -80,6 +80,29 @@ def test_bridge_returns_slayer_code_error_as_error(gpec_model, gpec_readers, key
     assert not any(w.startswith("Delta_crit not computed") for w in warnings)
 
 
+X = np.linspace(0.0, 1.0, 101)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("factor, difference", [
+    (np.ones(101), None), (-np.ones(101), None), (np.full(101, 1.009), None), (np.full(101, 0.991), None),
+    (np.where((X < 0.045) | (X > 0.905), 1.5, 1.0), None),
+    (np.where(np.isclose(X, 0.06), 1.053, 1.02), "+5.3 % (at psi_N 0.06)"),
+    (-np.where(np.isclose(X, 0.89), 0.947, 0.98), "-5.3 % (at psi_N 0.89)")],
+                         ids=["equal", "negative", "high_in_tolerance", "low_in_tolerance", "outside_range",
+                              "too_high", "too_low_negative"])
+def test_bridge_check_q(gpec_model, factor, difference):
+    check_q = gpec_model.bridge.seval("""
+        function (q)
+            logger = RunLog()
+            with_logger(() -> check_q((profiles=(q_spline=x -> 1 + 3x^2,),), q), logger)
+            return logger.messages
+        end""")
+    expected = [] if difference is None else [
+        f"q differs from GPEC's q by up to {difference}: q does not match psi and F"]
+    assert list(check_q(factor * (1 + 3 * X ** 2))) == expected
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("size, delta_prime, warning_count", [(2, [10.0, 20.0], 0), (1, [None, None], 1),
                                                               (None, [None, None], 0)],

@@ -110,7 +110,8 @@ Limits of the tearing values:
 
   Some states are much more sensitive. In the same state with q scaled by 2.32 (a synthetic state),
   noise of 1e-8 on psi changes Delta'(3/1), near the axis, from 520 to 147.
-  Noise of 1e-6 or 1e-2 on q has no effect, because GPEC does not read q.
+  Noise of 1e-6 or 1e-2 on q does not change Delta', because GPEC does not use q
+  (1e-2 can give the q warning).
 - The end of the solved domain moves in steps with the edge q (see "Radial domain and settings").
   Thus the number of surfaces, delta_W and Delta' can jump between two time steps of a coupled run.
 - `fitzpatrick` Delta_crit is the finite-chi_perp form Delta_crit = -sqrt(2) * pi^1.5 * D_R / W_d,
@@ -142,10 +143,11 @@ Limits of the tearing values:
 
 ## Radial domain and settings
 
-GPEC computes its own q from psi(R, Z) and F. It does not read the `q` array of
-`StabilityPlasmaState`: `qlow`, `GPECResult.q0` and the surfaces refer to GPEC's q. A `q` array that
-does not match psi and F gives no warning; the surfaces can then be at another psi_N than in that
-array.
+GPEC computes its own q from psi(R, Z) and F. It does not use the `q` array of
+`StabilityPlasmaState`: `qlow`, `GPECResult.q0` and the surfaces refer to GPEC's q. `run_gpec`
+compares |q| of that array with GPEC's q at psi_N 0.05 to 0.90. If the largest relative difference is
+more than 1 %, `GPECResult.warnings` gives it and its psi_N; the surfaces can then be at another psi_N
+than in that array. The verdict and the other values do not change.
 
 The defaults of `GPECConfig` are the baseline settings of the DIII-D scans of PR #5, with Riccati
 integration and `singfac_min=1e-4` (the riccati preset of PR #5): adaptive radial grid with

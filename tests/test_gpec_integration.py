@@ -101,6 +101,7 @@ def test_reference(results, name):
     stability, count, mode_m, *values = REFERENCE[name]
     result = results[0][name]
     assert (result.stability, result.internal_crossings, result.mode_m) == (stability, count, mode_m)
+    assert result.warnings == ()
     assert (result.delta_W, result.delta_W_plasma, result.beta_N, result.q0, result.psi_N_end) == pytest.approx(
         values, rel=1e-6)
 

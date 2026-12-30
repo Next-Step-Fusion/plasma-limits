@@ -182,6 +182,7 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, mode_m, delta_
     assert result.stability == stability
     assert result.delta_W == pytest.approx(delta_W, rel=1e-6)
     assert result.internal_crossings == 0 and result.crossings == ()
+    assert result.warnings == ()
     assert result.mode_m == mode_m
     assert result.delta_W_plasma + result.delta_W_vacuum == pytest.approx(result.delta_W, rel=1e-10)
     assert result.provenance == gpec_model.provenance
@@ -200,6 +201,17 @@ def test_history_cases(gpec_model, gpec_readers, step, stability, mode_m, delta_
         assert first.delta_prime_rs == pytest.approx(49.915, rel=1e-3)
         assert first.delta_crit == pytest.approx(57.759, rel=1e-3)
         assert first.delta_eff == pytest.approx(first.delta_prime_rs - first.delta_crit, rel=1e-12)
+
+
+@pytest.mark.slow
+def test_wrong_q_gives_only_a_warning(gpec_model, gpec_readers):
+    state = gpec_readers.history_state(HISTORY, 7)
+    given = run_gpec(state, gpec_model).to_dict()
+    wrong = run_gpec(dataclasses.replace(state, q=1.05 * state.q), gpec_model).to_dict()
+    assert given.pop("warnings") == ()
+    warning, = wrong.pop("warnings")
+    assert warning.startswith("q differs from GPEC's q by up to +4.8 % (at psi_N ")
+    assert wrong == given
 
 
 @pytest.mark.slow

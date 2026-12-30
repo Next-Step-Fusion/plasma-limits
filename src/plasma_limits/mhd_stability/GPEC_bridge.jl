@@ -8,6 +8,11 @@ const RS_METHOD = :flux  # GPEC's toroidal-flux radius, the radial label of r_s,
 
 const CROSSING_RECORD = r"^Zero crossing detected at ψ = (\S+)$"
 
+# Range in ψ_N and relative tolerance of check_q. The axis and the edge are left out, because the q of consistent
+# equilibria can differ there by more than the tolerance.
+const Q_CHECK_RANGE = (0.05, 0.90)
+const Q_TOLERANCE = 0.01
+
 # Keeps the texts of warnings and errors, and the ψ_N of each zero crossing that GPEC counts
 # (its @info record). Other @info and @debug records are dropped.
 struct RunLog <: AbstractLogger
@@ -56,6 +61,22 @@ function make_dd(inputs)
     p2.grid.dim2 = Vector{Float64}(inputs.Z)
     p2.psi = Matrix{Float64}(inputs.psi)
     return dd
+end
+
+"""
+Gives a warning if |q| differs from GPEC's q, which is always positive, by more than `Q_TOLERANCE` in `Q_CHECK_RANGE`.
+q is on a uniform ψ_N grid from 0 to 1.
+"""
+function check_q(equilibrium, q)
+    psi_N = range(0.0, 1.0, length(q))
+    inside = findall(x -> Q_CHECK_RANGE[1] <= x <= Q_CHECK_RANGE[2], psi_N)
+    difference = abs.(q[inside]) ./ equilibrium.profiles.q_spline.(psi_N[inside]) .- 1
+    k = argmax(abs.(difference))
+    if abs(difference[k]) > Q_TOLERANCE
+        percent = (difference[k] > 0 ? "+" : "") * string(round(100difference[k]; digits=1))
+        @warn "q differs from GPEC's q by up to $percent % (at psi_N $(round(psi_N[inside[k]]; digits=3))): " *
+              "q does not match psi and F"
+    end
 end
 
 antisymmetry(a) = norm(a - a') / max(norm(a + a'), eps())
@@ -156,6 +177,7 @@ end
 function run_once(inputs, equilibrium_kw, force_balance_kw, integrator_kw, algorithm, standoff_fraction, kinetics,
                   slayer_kw, logger)
     equilibrium = GPEC.PlasmaEquilibrium(make_dd(inputs); equilibrium_kw...)
+    check_q(equilibrium, inputs.q)
     wall = standoff_fraction === nothing ? nothing : GPEC.Vacuum.ConformalWall(; standoff_fraction)
     problem = GPEC.ForceBalanceProblem(equilibrium; wall, force_balance_kw...)
     integrator = algorithm == "Riccati" ? GPEC.Riccati(; integrator_kw...) : GPEC.Forward(; integrator_kw...)
