@@ -1,7 +1,8 @@
 # Prepared DIII-D equilibrium families
 
 Copied byte for byte from PR #5 (`codex/gpec-prepared-diiid`, commit `620b0c4b`, Ekaterina Matveeva),
-`tests/data/gpec/inputs/` and `tests/data/gpec/.gitattributes`.
+`tests/data/gpec/inputs/` and `tests/data/gpec/.gitattributes`. The NSFsim history and `manifest.toml`
+in `inputs/nsfsim/` are not from PR #5.
 
 | Family | Points | Source | Scan |
 |---|---|---|---|
@@ -26,6 +27,14 @@ g-file. `tests/test_reference_data.py` checks the sha256 values.
 The ideal MHD examples use the g-files only. The kinetic profiles are for tearing stability.
 
 NSFsim case_08, case_09 and case_14 are also in `tests/data/gpec/` (the same bytes).
+
+## NSFsim free-boundary beta scan
+
+`inputs/nsfsim/simulation_history.h5` is a second NSFsim scan of 14 points, separate from the `nsfsim`
+family above: free boundary with iso-flux shape control. `inputs/nsfsim/manifest.toml` gives the sources,
+the recipe, the sha256 and, per point, the history `step`, the `multiplier` (density factor),
+`producer_beta_n` (NSFsim β_N) and two quality values. `tests/test_reference_data.py` checks the sha256,
+the multipliers and β_N.
 
 ## TokaMaker inputs of 147131 at 2300 ms
 

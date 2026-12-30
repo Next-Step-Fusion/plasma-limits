@@ -7,6 +7,7 @@ import textwrap
 import tomllib
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pytest
 
@@ -78,3 +79,19 @@ def test_diiid_family_matches_its_manifest(family, n_points):
         equilibrium = (DIIID_DIR / point["equilibrium"]).read_bytes()
         assert hashlib.sha256(equilibrium).hexdigest() == point["sha256"], point["id"]
         assert (DIIID_DIR / point["kinetics"]).is_file(), point["id"]
+
+
+def test_nsfsim_history_matches_its_manifest():
+    manifest = tomllib.loads((DIIID_DIR / "inputs" / "nsfsim" / "manifest.toml").read_text())
+    history = DIIID_DIR / manifest["history"]
+    assert hashlib.sha256(history.read_bytes()).hexdigest() == manifest["sha256"]
+    points = manifest["points"]
+    assert [point["step"] for point in points] == list(range(14))
+    with h5py.File(history, "r") as f:
+        state = f["history/state"]
+        assert state["beta_N"][:].tolist() == [point["producer_beta_n"] for point in points]
+        assert np.ptp(state["plasma_current"][:]) == 0
+        density = f["history/control_act/deuteron_density_profile"][:]
+        multipliers = np.array([point["multiplier"] for point in points])
+        np.testing.assert_allclose(density, np.outer(multipliers, density[0]), rtol=1e-12)
+        assert np.all(np.abs(np.diff(state["psi"][:], axis=0)).max(axis=(1, 2)) > 0)

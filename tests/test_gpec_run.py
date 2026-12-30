@@ -12,7 +12,8 @@ from plasma_limits.mhd_stability.GPEC_interface import (GPECConfig, GPECModel, G
                                                          RationalSurface, StabilityPlasmaState, _gpec_inputs, run_gpec)
 
 HISTORY = Path(__file__).parent / "data" / "gpec" / "simulation_history.h5"
-CASE_13 = Path(__file__).parents[1] / "examples" / "DIIID" / "inputs" / "nsfsim" / "case_13" / "equilibrium.geqdsk"
+TOKAMAKER_CASE_04 = (Path(__file__).parents[1] / "examples" / "DIIID" / "inputs" / "tokamaker" / "case_04"
+                     / "equilibrium.geqdsk")
 PROVENANCE = {"gpec_revision": "v0-test", "julia_version": "1.11.9", "julia_threads": 1}
 DIAGNOSTICS = dict(delta_W=0.5, delta_W_imag=1e-12, delta_W_plasma=-1.5, delta_W_vacuum=2.0, mode_m=6,
                    mode_m_share=0.52, beta_N=2.2, q0=1.03, internal_crossings=0, imag_energy_fraction=1e-14,
@@ -267,10 +268,14 @@ def test_profiles_rejected_at_one_surface(gpec_model, gpec_readers):
 
 @pytest.mark.slow
 def test_crossing_location(gpec_model, gpec_readers):
-    state = gpec_readers.geqdsk_state(CASE_13)
+    state = gpec_readers.geqdsk_state(TOKAMAKER_CASE_04)
+    # Only a test input: with the higher pressure, psi is not a solution of the Grad-Shafranov equation.
+    state = dataclasses.replace(state, pressure=1.82 * state.pressure)
     result = run_gpec(state, gpec_model)
-    assert result.internal_crossings == len(result.crossings) == 1
-    assert result.crossings[0][0] == 0.970
+    assert result.internal_crossings == len(result.crossings) == 2
+    psi_N, q = zip(*result.crossings)
+    assert psi_N == pytest.approx((0.828, 0.988), abs=2e-3)
+    assert q == pytest.approx((3.03, 5.11), rel=2e-2)
     assert result.stability == "unstable" and result.delta_W > 0
 
 

@@ -360,6 +360,23 @@ class GPECModel:
     provenance: dict
 
 
+def _register_gpec():
+    """Add GPEC to the Julia project of juliapkg, if it is not there with the path GPEC_ROOT.
+
+    The juliapkg lock covers the read and the write: juliapkg.add writes the
+    file in place, and a process that reads a partial file resolves the
+    project again. The lock is free on return, because juliapkg.resolve takes it.
+    """
+    import juliapkg
+    from filelock import FileLock
+    state = juliapkg.state.STATE
+    entry = {"uuid": _GPEC_UUID, "dev": True, "path": str(GPEC_ROOT)}
+    with FileLock(Path(state["project"]) / "lock.pid"):
+        if juliapkg.deps.load_cur_deps().get("packages", {}).get(_GPEC_PACKAGE) != entry:
+            juliapkg.add(_GPEC_PACKAGE, _GPEC_UUID, path=str(GPEC_ROOT), dev=True)
+    state["resolved"] = False  # The next resolve compares the project with its files.
+
+
 def load_gpec():
     """Load GPEC into the Julia session of this process and return it as a GPECModel.
 
@@ -371,12 +388,14 @@ def load_gpec():
     GPECConfig(), so that Julia compiles the run here and not in the first run.
     A config with a wall or with Forward compiles more on its first run.
     Julia is not safe across fork, so parallel runs must start their
-    processes with 'spawn'.
+    processes with 'spawn'. These processes can call load_gpec at the same
+    moment: if the project must be resolved, one process does it and the
+    others wait. See "Parallel jobs" in docs/gpec.md.
     """
     if GPEC_ROOT is None:
         raise RuntimeError("GPEC is not checked out. Run: git submodule update --init dependencies/GPEC")
     import juliapkg
-    juliapkg.add(_GPEC_PACKAGE, _GPEC_UUID, path=str(GPEC_ROOT), dev=True)
+    _register_gpec()
     if "juliacall" in sys.modules and not juliapkg.resolve(dry_run=True):
         raise RuntimeError("GPEC is not yet in the Julia project, and Julia already runs in this process. "
                            "Call load_gpec() once in a new process before Julia starts.")

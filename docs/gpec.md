@@ -172,6 +172,47 @@ boundary, `standoff_fraction` (default 0.5) times the minor radius. It is a mode
 contour of a machine vessel. A wall with a finite resistivity (resistive-wall modes) is not
 calculated.
 
+## Parallel jobs
+
+One process runs one GPEC case at a time. For parallel runs, use a pool of processes; each worker
+loads GPEC once and keeps the model for all its runs:
+
+```python
+import os
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+
+import h5py  # only if the job uses h5py: import it before Julia starts
+from plasma_limits.mhd_stability.GPEC_interface import load_gpec, run_gpec
+
+def start_worker():
+    global model
+    model = load_gpec()
+
+def run(state):
+    return run_gpec(state, model)
+
+if __name__ == "__main__":
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"  # the workers inherit it
+    states = [...]  # StabilityPlasmaState objects
+    with ProcessPoolExecutor(4, mp_context=get_context("spawn"), initializer=start_worker) as pool:
+        results = list(pool.map(run, states))
+```
+
+- Put this code in a script file. `spawn` imports the script again in each worker, so the main guard
+  is necessary. Julia is not safe across `fork`.
+- Measured on 8 cores with 8 TokaMaker states: 4 workers need 116 s, 1 worker 215 s. With 4 workers,
+  the load takes 72 s per worker (60 s with 1) and a run 22 s (19 s with 1). Each worker uses 3.1 to
+  3.5 GB of memory. 1 and 4 workers give the same digits.
+- More BLAS threads do not make a run faster. They change the results by less than 1e-10 (relative).
+- Workers can call `load_gpec` at the same moment. In a new virtual environment, one of them resolves
+  the Julia project (about 10 minutes) and the others wait for it.
+- If a run fails, `pool.map` raises its `GPECRunError` and the other results are lost. To keep them,
+  catch `GPECRunError` in `run` and return it.
+- `load_eped_model` (EPED1) is not safe for starts at the same moment: it writes the file
+  `juliapkg.json` of the Julia project at each load. If processes load EPED1, start them one after
+  another: start a process when the load in the one before it is complete.
+
 ## Reference values
 
 GPEC `v2.0.1-137-gd2b960296`, Julia 1.11.9, n = 1, default settings, no wall unless stated.

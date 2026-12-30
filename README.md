@@ -102,7 +102,8 @@ Notes:
 - On the first load of EPED1, juliapkg downloads Julia (if necessary) and EPEDNN.jl from GitHub.
   This needs network access.
 - EPED1 runs in Julia, which is not safe across `fork`. For parallel runs, start the processes
-  with `spawn` (`multiprocessing.get_context("spawn")`).
+  with `spawn` (`multiprocessing.get_context("spawn")`), one after another (see "Parallel jobs" in
+  [docs/gpec.md](docs/gpec.md#parallel-jobs)).
 - With the 3D model, `implementation='firedrake'` and `SCConfig(verbose=True)`, ESCAPE saves one
   diagnostic PNG per iteration to the working directory. With the default `verbose=False`, nothing
   is written.
@@ -161,7 +162,8 @@ Notes:
   is older than 3.5, it uses Julia 1.11.
 - Import h5py before Julia starts (before `load_gpec` or `load_eped_model`). After Julia starts,
   h5py cannot load its HDF5 library.
-- Julia is not safe across `fork`. For parallel runs, start the processes with `spawn`.
+- Julia is not safe across `fork`. For parallel runs, start the processes with `spawn`; see
+  "Parallel jobs" in [docs/gpec.md](docs/gpec.md).
 - `GPECResult.provenance` gives the GPEC revision. Local changes in `dependencies/GPEC` show as
   `-dirty`.
 - A verdict is only for its n, wall and radial domain. Delta' has no meaning at an
