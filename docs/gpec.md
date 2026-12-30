@@ -16,14 +16,29 @@ on, and which reference values the examples give.
   of the free-boundary mode.
 - `inconclusive`: a value is not finite, a numerical check fails (relative antisymmetric part of
   the plasma or vacuum energy matrix, or relative imaginary part of delta_W, at 1e-3 or more),
-  GPEC gave no crossing count, or |delta_W| <= 1e-8. The basis of the two thresholds (from PR #5)
-  is not documented.
+  GPEC gave no crossing count, or |delta_W| <= 1e-8 without a crossing. The first three
+  conditions come before the `unstable` rule. The basis of the two thresholds (from PR #5) is not
+  documented.
 - `stable`: none of the above.
 
 A verdict is only for its n, its wall and its radial domain. `stable` does not include other n,
 tearing modes, resistive-wall modes or the plasma outside the domain, and it is not a convergence
 check. delta_W has the normalization of GPEC (not joules), and beta_N is the normalized beta of
 GPEC's equilibrium (percent · m · T / MA).
+
+GPEC's count of the zero crossings can be wrong. GPEC looks for a sign change of the criterion between
+two radial steps and confirms it with a linear interpolation over the step. This test can reject a real
+crossing or accept a pole, and a crossing and a pole in the same step give no sign change. If GPEC
+misses all crossings and delta_W > 0, the verdict is `stable`, which is then wrong, and no warning
+tells this. On synthetic states with one crossing each (mixtures and extrapolations of DIII-D
+equilibria; crossings from an independent finite-element count), the default settings miss it in 11 of
+27 states for n = 1 and in 13 of 18 for n = 2, all with delta_W > 0.
+
+`algorithm="Forward"` can find a crossing that the default Riccati misses, but it can also miss one or
+count a pole: it is a check, not a proof. Example: TokaMaker `case_04` with the pressure multiplied by
+1.85 (a synthetic state, beta_N 3.9, n = 1) has two crossings; Forward counts both, Riccati one. On the
+two prepared DIII-D families (n = 1, no wall), GPEC and the finite-element count give no crossing at
+any point.
 
 To tell why a point is unstable, `GPECResult` also gives:
 
@@ -149,6 +164,11 @@ compares |q| of that array with GPEC's q at psi_N 0.05 to 0.90. If the largest r
 more than 1 %, `GPECResult.warnings` gives it and its psi_N; the surfaces can then be at another psi_N
 than in that array. The verdict and the other values do not change.
 
+psi_N is 1 at `psi_boundary`, and F, q, pressure and the kinetic profiles must end on this surface. In
+the NSFsim history of `examples/DIIID/`, they end at NSFsim's boundary, the surface at psi_N 0.995 of
+the separatrix. Thus `history_state` (`GPEC_DIIID_history_example.py`) gives this boundary as
+`psi_boundary`. With the separatrix value instead, the q warning appears (1.7 % at history step 7).
+
 The defaults of `GPECConfig` are the baseline settings of the DIII-D scans of PR #5, with Riccati
 integration and `singfac_min=1e-4` (the riccati preset of PR #5): adaptive radial grid with
 `psi_accuracy=1e-3`, `mtheta=514`, eight extra poloidal harmonics on each side, `psilow=1e-4`,
@@ -254,9 +274,9 @@ the TokaMaker values are at pressure fraction 1.00 of `GPEC_TokaMaker_example.py
   (7 % at fraction 1.46, next to the no-wall limit); Delta_crit agrees to about 0.01. The
   notebook used a g-file with F in single precision, a fixed grid of 257 points and another GPEC
   version.
-- The prepared TokaMaker g-files have FPOL in single precision. GPEC warns that this puts noise
-  on the tearing index Delta' (its effect on delta_W was not measured). The example takes F from
-  TokaMaker in memory, in double precision.
+- The prepared TokaMaker g-files have FPOL in single precision. This puts noise on the tearing index
+  Delta' (its effect on delta_W was not measured). GPEC warns about it only when it reads the g-file
+  itself, thus not in this interface. The example takes F from TokaMaker in memory, in double precision.
 
 ## Not in this interface
 

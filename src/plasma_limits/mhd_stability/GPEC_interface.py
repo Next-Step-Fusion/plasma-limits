@@ -524,7 +524,8 @@ class GPECResult:
         of the least stable mode's |amplitude|^2, and that share (0 to 1).
     beta_N, q0: normalized beta and q on the axis, from GPEC's equilibrium.
     internal_crossings: zero crossings of the fixed-boundary stability
-        criterion; -1 if GPEC gave no count.
+        criterion; -1 if GPEC gave no count. The count can be wrong (see
+        docs/gpec.md).
     crossings: (psi_N, q) of each counted crossing; GPEC gives psi_N to 3
         decimals.
     rational_surfaces: a RationalSurface for each rational surface of the
@@ -536,7 +537,8 @@ class GPECResult:
             the plasma and vacuum energy matrices.
     psi_N_start, psi_N_end: the radial domain that GPEC solved.
     radial_nodes, poloidal_modes: grid sizes.
-    warnings: the warning texts that GPEC gave in the run, one text for each
+    warnings: GPEC's own warning texts (for example, on the accuracy of
+        Delta' at a surface) and the texts of this interface: one for each
         surface m/n where GPEC cannot compute Delta_crit from the kinetic
         profiles ('Delta_crit not computed at m/n: reason'), one when the
         Delta' matrix does not match the surface list, and one when the q of

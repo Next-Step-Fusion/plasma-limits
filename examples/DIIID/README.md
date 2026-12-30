@@ -22,7 +22,9 @@ values.
 
 - `nsfsim.toml` gives the path and the `sha256` of the history, how it was made (`generator`,
   `recipe`) and, per point, the history `step` and two quality values. The history also holds the
-  kinetic profiles.
+  kinetic profiles. All profiles end at NSFsim's boundary (`psi_boundary`), the surface at psi_N 0.995
+  of the separatrix, but the last value of `psi_profile` is `psi_separatrix`; see `history_state` in
+  `GPEC_DIIID_history_example.py`.
 - `tokamaker.toml` gives, per point, the `equilibrium` and `kinetics` paths and the `sha256` of the
   g-file. The examples use the g-files only. The family is copied byte for byte from PR #5
   (`codex/gpec-prepared-diiid`, commit `620b0c4b`, Ekaterina Matveeva), `tests/data/gpec/inputs/`.
